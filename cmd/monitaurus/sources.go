@@ -14,9 +14,12 @@ import (
 	"github.com/petertrerotola/monitaurus/internal/source"
 	"github.com/petertrerotola/monitaurus/internal/source/execsrc"
 	"github.com/petertrerotola/monitaurus/internal/source/filesrc"
+	"github.com/petertrerotola/monitaurus/internal/source/ghsrc"
+	"github.com/petertrerotola/monitaurus/internal/source/grpcsrc"
 	"github.com/petertrerotola/monitaurus/internal/source/httpsrc"
 	"github.com/petertrerotola/monitaurus/internal/source/slacksrc"
 	"github.com/petertrerotola/monitaurus/internal/source/ssesrc"
+	"github.com/petertrerotola/monitaurus/internal/source/wssrc"
 )
 
 // defaultInterval is the poll cadence used when a polling source is given no
@@ -28,7 +31,8 @@ const defaultInterval = time.Second
 // struct holds every source's flags because exactly one source subcommand
 // runs per process, which keeps the registry entries to a single field each.
 type sourceOpts struct {
-	// file
+	// file, and grpc: both spell their observation mode --mode, and only
+	// one source runs per process, so one field carries both.
 	path      string
 	mode      string
 	poll      bool
@@ -38,12 +42,28 @@ type sourceOpts struct {
 	cmd     string
 	envPass []string
 
-	// http, sse
-	url     string
-	method  string
-	send    string
-	token   string
-	headers []string
+	// http, sse, ws
+	url          string
+	method       string
+	send         string
+	token        string
+	headers      []string
+	pingInterval string
+
+	// grpc
+	addr               string
+	request            string
+	proto              string
+	reflection         bool
+	useTLS             bool
+	insecureSkipVerify bool
+
+	// github
+	repo      string
+	event     string
+	pr        int
+	workflow  string
+	transport string
 
 	// slack
 	channel  string
@@ -70,12 +90,19 @@ type sourceDef struct {
 	target func(*sourceOpts) string
 	// flags registers the source's own flags.
 	flags func(*pflag.FlagSet, *sourceOpts)
+	// input routes the flags only this source has onto the condition it
+	// describes. It is nil for a source whose whole surface is already in
+	// the shared mapping (a url, a method, headers, a body, a token).
+	input func(*sourceOpts, *config.FlagInput)
 	// build constructs the source from a validated condition.
 	build func(*buildCtx, config.Condition) (source.Source, error)
 }
 
 // sourceDefs is the registry of compiled-in sources, in display order.
-var sourceDefs = []*sourceDef{fileSourceDef, execSourceDef, httpSourceDef, sseSourceDef, slackSourceDef}
+var sourceDefs = []*sourceDef{
+	fileSourceDef, execSourceDef, httpSourceDef, sseSourceDef,
+	wsSourceDef, grpcSourceDef, slackSourceDef, githubSourceDef,
+}
 
 func lookupSource(name string) (*sourceDef, bool) {
 	for _, d := range sourceDefs {
@@ -199,6 +226,128 @@ var sseSourceDef = &sourceDef{
 			Headers:    headers,
 			TokenValue: token.value,
 		})
+	},
+}
+
+var wsSourceDef = &sourceDef{
+	name:   "ws",
+	short:  "Subscribe to a websocket and observe every message",
+	argDoc: "[<url>]",
+	target: func(o *sourceOpts) string { return o.url },
+	flags: func(f *pflag.FlagSet, o *sourceOpts) {
+		f.StringVar(&o.url, "url", "", "ws or wss endpoint to connect to")
+		f.StringArrayVar(&o.headers, "header", nil, "handshake header as \"Name: value\" (repeatable)")
+		f.StringVar(&o.token, "token", "", "credential reference, such as env:API_TOKEN")
+		f.StringVar(&o.send, "send", "", "message sent once after each handshake, such as a subscribe frame")
+		f.StringVar(&o.pingInterval, "ping-interval", "", "liveness ping cadence (negative disables pinging)")
+	},
+	input: func(o *sourceOpts, in *config.FlagInput) {
+		in.PingInterval = o.pingInterval
+	},
+	build: func(bc *buildCtx, c config.Condition) (source.Source, error) {
+		headers, token, err := bc.resolveAuth(c)
+		if err != nil {
+			return nil, err
+		}
+		return wssrc.New(wssrc.Config{
+			URL:          c.URL,
+			Headers:      headers,
+			TokenValue:   token.value,
+			Send:         c.Send,
+			PingInterval: c.PingInterval.Duration(),
+		})
+	},
+}
+
+var grpcSourceDef = &sourceDef{
+	name:   "grpc",
+	short:  "Poll a unary gRPC method or follow a server stream",
+	argDoc: "[<addr>]",
+	target: func(o *sourceOpts) string { return o.addr },
+	flags: func(f *pflag.FlagSet, o *sourceOpts) {
+		f.StringVar(&o.addr, "addr", "", "server address, such as api.example.com:443")
+		f.StringVar(&o.method, "method", "", "fully qualified method, as pkg.Service/Method")
+		f.StringVar(&o.mode, "mode", "", `observe by "stream", by "poll", or "auto" to decide from the method`)
+		f.StringVar(&o.request, "request", "", "request message in protobuf JSON")
+		f.StringVar(&o.proto, "proto", "", "FileDescriptorSet describing the method, from protoc --descriptor_set_out")
+		f.BoolVar(&o.reflection, "reflection", false, "describe the method from the server's reflection service instead")
+		f.BoolVar(&o.useTLS, "tls", false, "dial with transport credentials")
+		f.BoolVar(&o.insecureSkipVerify, "insecure-skip-verify", false, "do not verify the server certificate (--tls only)")
+		f.StringVar(&o.token, "token", "", "credential reference sent as bearer metadata, such as env:API_TOKEN")
+	},
+	input: func(o *sourceOpts, in *config.FlagInput) {
+		in.SourceMode = o.mode
+		in.Request = o.request
+		in.Reflection = o.reflection
+		in.Proto = o.proto
+	},
+	build: func(bc *buildCtx, c config.Condition) (source.Source, error) {
+		_, token, err := bc.resolveAuth(c)
+		if err != nil {
+			return nil, err
+		}
+		// request is the grpc spelling; send is accepted as a synonym so
+		// that one condition shape serves every body-carrying source.
+		body := c.Request
+		if body == "" {
+			body = c.Send
+		}
+		cfg := grpcsrc.Config{
+			Addr:               c.Addr,
+			Method:             c.Method,
+			Mode:               grpcsrc.Mode(c.Mode),
+			RequestJSON:        body,
+			Proto:              c.Proto,
+			UseReflection:      c.Reflection,
+			Interval:           interval(c),
+			TokenValue:         token.value,
+			TLS:                bc.opts.useTLS,
+			InsecureSkipVerify: bc.opts.insecureSkipVerify,
+		}
+		if token.reresolve != nil {
+			cfg.Reresolve = token.reresolve
+		}
+		return grpcsrc.New(cfg)
+	},
+}
+
+var githubSourceDef = &sourceDef{
+	name:   "github",
+	short:  "Poll GitHub for checks, reviews, comments, workflow runs or releases",
+	argDoc: "[<owner/name>]",
+	target: func(o *sourceOpts) string { return o.repo },
+	flags: func(f *pflag.FlagSet, o *sourceOpts) {
+		f.StringVar(&o.repo, "repo", "", "repository as owner/name")
+		f.StringVar(&o.event, "event", "", `what to watch: `+strings.Join(config.GitHubEvents, ", "))
+		f.IntVar(&o.pr, "pr", 0, "pull request (or issue) number, for the per-PR events")
+		f.StringVar(&o.workflow, "workflow", "", "restrict workflow-run watching to one workflow name, file or path")
+		f.StringVar(&o.transport, "transport", "", `call the API via "gh", via "rest", or "auto" to prefer gh when it is on PATH`)
+		f.StringVar(&o.token, "token", "", "credential reference for the rest transport, such as env:GITHUB_TOKEN")
+	},
+	input: func(o *sourceOpts, in *config.FlagInput) {
+		in.Event = o.event
+		in.PR = o.pr
+		in.Workflow = o.workflow
+		in.Transport = o.transport
+	},
+	build: func(bc *buildCtx, c config.Condition) (source.Source, error) {
+		_, token, err := bc.resolveAuth(c)
+		if err != nil {
+			return nil, err
+		}
+		cfg := ghsrc.Config{
+			Repo:       c.Repo,
+			Event:      ghsrc.Event(c.Event),
+			PR:         c.PR,
+			Workflow:   c.Workflow,
+			Interval:   interval(c),
+			Transport:  ghsrc.Transport(c.Transport),
+			TokenValue: token.value,
+		}
+		if token.reresolve != nil {
+			cfg.Reresolve = token.reresolve
+		}
+		return ghsrc.New(cfg)
 	},
 }
 

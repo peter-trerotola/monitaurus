@@ -158,7 +158,7 @@ func flagInput(rf *runFlags, d *sourceDef, so *sourceOpts, args []string) (confi
 		return config.FlagInput{}, err
 	}
 
-	return config.FlagInput{
+	in := config.FlagInput{
 		Name:       rf.name,
 		Source:     d.name,
 		Target:     target,
@@ -180,5 +180,12 @@ func flagInput(rf *runFlags, d *sourceDef, so *sourceOpts, args []string) (confi
 		Keepalive:  rf.keepalive,
 		Mode:       mode,
 		MaxPayload: rf.maxPayload,
-	}, nil
+	}
+	// A field only one source has is routed by that source's own entry,
+	// so that a flag another source happens to share the name of — file
+	// and grpc both say --mode — never lands on the wrong condition.
+	if d.input != nil {
+		d.input(so, &in)
+	}
+	return in, nil
 }
