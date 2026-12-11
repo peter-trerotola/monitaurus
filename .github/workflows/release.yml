@@ -4,6 +4,9 @@ on:
   push:
     tags:
       - "v*"
+  # Dispatched by autotag.yml at a freshly created tag: a tag pushed with
+  # GITHUB_TOKEN does not fire the push trigger above.
+  workflow_dispatch:
 
 permissions:
   contents: read

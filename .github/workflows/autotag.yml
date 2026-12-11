@@ -1,0 +1,78 @@
+# Auto-tag and release on every merge to main.
+#
+# The bump is derived from conventional commits since the last tag:
+#   feat!/BREAKING CHANGE → major, feat → minor, fix/perf → patch,
+#   anything else (docs, chore, test, refactor, ci) → no release.
+#
+# A tag pushed with GITHUB_TOKEN does not fire tag-triggered workflows,
+# so this job dispatches release.yml at the new tag explicitly.
+name: Auto tag
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: autotag
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Compute the next version
+        id: next
+        run: |
+          set -euo pipefail
+          last="$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || echo v0.0.0)"
+          echo "last tag: $last"
+          range="${last}..HEAD"
+          [ "$last" = "v0.0.0" ] && range="HEAD"
+          log="$(git log --format='%s%n%b' "$range")"
+          bump=none
+          echo "$log" | grep -Eq '^[a-z]+(\([^)]*\))?!:|^BREAKING CHANGE' && bump=major
+          if [ "$bump" = none ]; then
+            echo "$log" | grep -Eq '^feat(\([^)]*\))?:' && bump=minor
+          fi
+          if [ "$bump" = none ]; then
+            echo "$log" | grep -Eq '^(fix|perf)(\([^)]*\))?:' && bump=patch
+          fi
+          if [ "$bump" = none ]; then
+            echo "no releasable commits since $last"
+            echo "tag=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          v="${last#v}"
+          major="${v%%.*}"; rest="${v#*.}"; minor="${rest%%.*}"; patch="${rest#*.}"
+          case "$bump" in
+            major) major=$((major+1)); minor=0; patch=0 ;;
+            minor) minor=$((minor+1)); patch=0 ;;
+            patch) patch=$((patch+1)) ;;
+          esac
+          tag="v${major}.${minor}.${patch}"
+          echo "bump: $bump → $tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Create and push the tag
+        if: steps.next.outputs.tag != ''
+        run: |
+          set -euo pipefail
+          tag='${{ steps.next.outputs.tag }}'
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$tag" -m "Release $tag"
+          git push origin "$tag"
+
+      - name: Dispatch the release workflow at the tag
+        if: steps.next.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref 'refs/tags/${{ steps.next.outputs.tag }}'
