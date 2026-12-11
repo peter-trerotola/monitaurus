@@ -22,8 +22,9 @@ type ScriptedSource struct {
 	// source.
 	Errs []error
 
-	mu   sync.Mutex
-	runs int
+	mu      sync.Mutex
+	runs    int
+	emitted int
 }
 
 // Identity returns the source's name.
@@ -34,6 +35,15 @@ func (s *ScriptedSource) Runs() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.runs
+}
+
+// Emitted returns how many observations have been accepted by the consumer so
+// far, across all runs. A test can wait on it to know the engine has taken
+// delivery of everything the script had to offer.
+func (s *ScriptedSource) Emitted() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.emitted
 }
 
 // Run emits the scripted observations and returns the error scripted for this
@@ -47,6 +57,9 @@ func (s *ScriptedSource) Run(ctx context.Context, out chan<- source.Observation)
 	for _, obs := range s.Emit {
 		select {
 		case out <- obs:
+			s.mu.Lock()
+			s.emitted++
+			s.mu.Unlock()
 		case <-ctx.Done():
 			return ctx.Err()
 		}

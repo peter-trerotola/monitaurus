@@ -80,10 +80,10 @@ func RunExecStub() {
 		os.Exit(99)
 	}
 	if script.Stdout != "" {
-		fmt.Fprint(os.Stdout, script.Stdout)
+		_, _ = fmt.Fprint(os.Stdout, script.Stdout)
 	}
 	if script.Stderr != "" {
-		fmt.Fprint(os.Stderr, script.Stderr)
+		_, _ = fmt.Fprint(os.Stderr, script.Stderr)
 	}
 	os.Exit(script.ExitCode)
 }

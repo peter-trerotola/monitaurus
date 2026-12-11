@@ -1,0 +1,1 @@
+{"event":"match","ts":"2026-01-02T03:04:05.123456789Z","seq":7,"condition":"ci-green","source":"http","target":"https://api.example.com/runs/42","matched":{"ci-green":"true"},"extracted":{"conclusion":"success","sha":"abc123"},"payload":{"status":"completed","conclusion":"success"}}

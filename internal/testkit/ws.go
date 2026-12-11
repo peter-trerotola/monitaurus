@@ -38,7 +38,7 @@ func NewWSServer(t *testing.T, greeting string) *WSServer {
 
 // WSURL returns the server's address with a ws:// scheme.
 func (s *WSServer) WSURL() string {
-	return "ws" + strings.TrimPrefix(s.Server.URL, "http")
+	return "ws" + strings.TrimPrefix(s.URL, "http")
 }
 
 // Conns returns how many clients have connected.
@@ -53,7 +53,7 @@ func (s *WSServer) serve(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
-	defer c.CloseNow()
+	defer func() { _ = c.CloseNow() }()
 
 	s.mu.Lock()
 	s.conns++
