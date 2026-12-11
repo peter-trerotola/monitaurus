@@ -96,7 +96,16 @@ type Source struct {
 
 	states  map[string]*fileState
 	watched map[string]bool
-	primed  bool
+	// replaced holds the names the watcher has seen created, removed or
+	// renamed since the last scan. Their remembered read position belongs
+	// to a file that is no longer the one under that name, and inode
+	// identity cannot be relied on to notice: overlayfs and tmpfs both
+	// hand a recreated file the inode the deleted one just freed, so a
+	// delete-recreate of the same length looks to [os.SameFile] exactly
+	// like a file that never changed. The event is the evidence; stat
+	// alone is not.
+	replaced map[string]bool
+	primed   bool
 
 	// ready, when set, is called once the source is armed and has done its
 	// first scan. Tests use it to avoid writing to a file before the
@@ -170,6 +179,7 @@ func New(cfg Config) (*Source, error) {
 		recursive: strings.Contains(pattern, "**") || strings.Contains(pattern, "/"),
 		states:    map[string]*fileState{},
 		watched:   map[string]bool{},
+		replaced:  map[string]bool{},
 	}
 	return s, nil
 }
@@ -298,10 +308,15 @@ const eventWindow = 25 * time.Millisecond
 // handleEvent re-arms watches when the directory layout changed. A created
 // directory inside a recursive pattern, or a recreated parent, must be armed
 // before its contents can be seen.
+//
+// It also records the name itself as replaced, so the next scan reads whatever
+// now answers to that name from byte zero rather than resuming at an offset
+// into the file that used to.
 func (s *Source) handleEvent(w *fsnotify.Watcher, ev fsnotify.Event) error {
 	if !ev.Has(fsnotify.Create) && !ev.Has(fsnotify.Remove) && !ev.Has(fsnotify.Rename) {
 		return nil
 	}
+	s.replaced[filepath.Clean(ev.Name)] = true
 	if err := s.syncWatches(w); err != nil && source.IsFatal(err) {
 		return err
 	}
@@ -393,11 +408,26 @@ func (s *Source) scan(ctx context.Context, out chan<- source.Observation) error 
 			return err
 		}
 	}
+	// Whatever is left over named something the pattern does not match —
+	// an editor's sibling temp file, say — so it is of no further
+	// interest. Dropping it keeps the set bounded to one event burst.
+	clear(s.replaced)
 	return nil
 }
 
 func (s *Source) process(ctx context.Context, out chan<- source.Observation, path string) error {
 	st := s.states[path]
+	if s.replaced[path] {
+		delete(s.replaced, path)
+		// The watcher saw this name created, removed or renamed, so
+		// anything answering to it now is a new file and is read from
+		// its beginning. Clearing info also stops the [os.SameFile]
+		// check below from vouching for a recycled inode.
+		if st != nil {
+			st.info = nil
+			st.reset()
+		}
+	}
 	fi, err := os.Stat(path)
 	if err != nil {
 		// A missing file is not an error: it may be mid-rename, or not

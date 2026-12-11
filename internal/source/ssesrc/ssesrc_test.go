@@ -605,6 +605,12 @@ func flush(w http.ResponseWriter, s string) {
 
 // collect runs src until n observations have arrived, then cancels. It returns
 // them in order.
+//
+// Run sends every observation before it returns, so its return is not by
+// itself a shortfall: the closing events of a stream that then ended are
+// already sitting in the buffered channel. Racing <-out against <-done would
+// pick between two ready cases at random and throw those away, so a return
+// drains what is queued and only fails if that is still short of n.
 func collect(t *testing.T, src *ssesrc.Source, n int) []source.Observation {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -615,21 +621,32 @@ func collect(t *testing.T, src *ssesrc.Source, n int) []source.Observation {
 	go func() { done <- src.Run(ctx, out) }()
 
 	got := make([]source.Observation, 0, n)
+	returned := false
 	for len(got) < n {
 		select {
 		case obs := <-out:
 			got = append(got, obs)
 		case err := <-done:
-			t.Fatalf("Run returned %v after %d of %d observations", err, len(got), n)
+			returned = true
+			for len(got) < n {
+				select {
+				case obs := <-out:
+					got = append(got, obs)
+				default:
+					t.Fatalf("Run returned %v after %d of %d observations", err, len(got), n)
+				}
+			}
 		case <-time.After(testTimeout):
 			t.Fatalf("timed out after %d of %d observations", len(got), n)
 		}
 	}
 	cancel()
-	select {
-	case <-done:
-	case <-time.After(testTimeout):
-		t.Fatal("Run did not return after cancellation")
+	if !returned {
+		select {
+		case <-done:
+		case <-time.After(testTimeout):
+			t.Fatal("Run did not return after cancellation")
+		}
 	}
 	return got
 }

@@ -118,18 +118,52 @@ func TestCancelKillsProcessGroup(t *testing.T) {
 		t.Fatal("Run did not return promptly after cancel")
 	}
 
-	// Both the shell and its backgrounded grandchild must be gone. The
-	// shell is also reaped — Wait always runs — so it is not a zombie:
-	// signal 0 to a zombie we had not reaped would still succeed.
-	deadline := time.Now().Add(time.Second)
+	// Both the shell and its backgrounded grandchild must have stopped
+	// running. The shell is ours, so it is also reaped — Wait always runs.
+	// The grandchild is not ours: once the group signal lands it reparents
+	// to pid 1, and reaping it is pid 1's job, not something waitpid can
+	// reach from here. Under an init that reaps it vanishes; under a pid 1
+	// that does not — `go test` itself, which is pid 1 in a container — it
+	// lingers as a zombie, and signal 0 to a zombie still succeeds. So the
+	// probe asks whether the process is still running, which a zombie is
+	// not.
+	deadline := time.Now().Add(2 * time.Second)
 	for _, pid := range pids {
-		for syscall.Kill(pid, 0) == nil && time.Now().Before(deadline) {
+		for !stopped(pid) && time.Now().Before(deadline) {
 			time.Sleep(10 * time.Millisecond)
 		}
-		if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
-			t.Errorf("pid %d still alive after cancel (kill 0 = %v)", pid, err)
+		if !stopped(pid) {
+			t.Errorf("pid %d still running after cancel", pid)
 		}
 	}
+
+	// The direct child is ours to reap, so it must be gone outright rather
+	// than a zombie. That is the no-zombie guarantee this package owns.
+	if err := syscall.Kill(pids[0], 0); !errors.Is(err, syscall.ESRCH) {
+		t.Errorf("the shell pid %d was not reaped (kill 0 = %v), want ESRCH", pids[0], err)
+	}
+}
+
+// stopped reports whether pid is no longer a running process: either gone
+// outright, or a zombie awaiting an init that has not reaped it.
+func stopped(pid int) bool {
+	if errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) {
+		return true
+	}
+	// Linux only. Elsewhere there is no /proc, and also no non-reaping
+	// pid 1 to worry about, so ESRCH above is the whole answer.
+	raw, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "stat"))
+	if err != nil {
+		return false
+	}
+	// "<pid> (<comm>) <state> ..." — comm may itself hold spaces and
+	// parentheses, so the state is the first field after the last ')'.
+	i := strings.LastIndexByte(string(raw), ')')
+	if i < 0 {
+		return false
+	}
+	fields := strings.Fields(string(raw)[i+1:])
+	return len(fields) > 0 && fields[0] == "Z"
 }
 
 // TestOverlapSkipsTicks drives the interval from the manual clock, so the skip
