@@ -6,12 +6,20 @@
 //	monitaurus wait  <file|exec|http|sse> [flags]   block until a condition holds
 //	monitaurus watch <file|exec|http|sse> [flags]   stream every match until stopped
 //	monitaurus wait|watch -c <file>                 the same, from a document
+//	monitaurus match [flags] < sample               try a matcher set on a sample
 //	monitaurus check -c <file>                      validate a document
 //	monitaurus sources                              list the compiled-in sources
 //	monitaurus hook <stop|pretooluse>               answer an agent hook on stdin
 //	monitaurus hook <register|ack|list>             manage the outstanding waits
 //	monitaurus serve                                serve MCP on stdio
+//	monitaurus auth slack                           guided Slack app setup
+//	monitaurus skill [install]                      print or install the agent guide
 //	monitaurus version
+//
+// `match` is the one command that observes nothing: it answers a matcher set
+// against a sample already in hand, so a filter can be debugged in seconds
+// instead of across a real timeout. Its verdict is one NDJSON object of its
+// own shape, not an event.
 //
 // Events are NDJSON on stdout and nothing else is; diagnostics are NDJSON on
 // stderr, and --quiet silences them. The exit code is the answer a script

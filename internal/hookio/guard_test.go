@@ -36,6 +36,11 @@ func TestGuardBashDeniesPollingLoops(t *testing.T) {
 			if !strings.Contains(reason, "background") {
 				t.Errorf("reason %q does not explain the background-Bash pattern", reason)
 			}
+			// A refusal is the moment the agent is most willing to read
+			// the guide, so every deny has to point at it.
+			if !strings.Contains(reason, "monitaurus skill") {
+				t.Errorf("reason %q does not point at `monitaurus skill`", reason)
+			}
 		})
 	}
 }

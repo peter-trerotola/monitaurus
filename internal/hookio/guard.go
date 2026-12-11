@@ -73,5 +73,6 @@ func denyReason(what string) string {
 		"  " + pollExample + "\n" +
 		"Run it as a background Bash command and the harness will wake you when it exits. " +
 		"`monitaurus sources` lists the other sources (file, exec, sse) and their flags.\n" +
-		"A single `sleep` is fine; only polling loops are refused."
+		"A single `sleep` is fine; only polling loops are refused.\n" +
+		"Run `monitaurus skill` for the full agent guide."
 }

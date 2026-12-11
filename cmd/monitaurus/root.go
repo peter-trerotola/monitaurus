@@ -65,7 +65,8 @@ func newRootCmd() *cobra.Command {
 		Long: "monitaurus blocks until something happens in the outside world — an HTTP\n" +
 			"endpoint answers, a file appears, a websocket pushes a message — and then\n" +
 			"reports what happened as a single NDJSON event. An agent pays for the\n" +
-			"answer instead of paying for a polling loop.",
+			"answer instead of paying for a polling loop.\n\n" +
+			"Run `monitaurus skill` for the full agent guide.",
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		// Running the bare command with no subcommand is a usage error.
@@ -87,10 +88,13 @@ func newRootCmd() *cobra.Command {
 	root.AddCommand(
 		newWaitCmd(),
 		newWatchCmd(),
+		newMatchCmd(),
 		newCheckCmd(),
 		newSourcesCmd(),
 		newHookCmd(),
 		newServeCmd(),
+		newAuthCmd(),
+		newSkillCmd(),
 		newVersionCmd(),
 	)
 	return root
