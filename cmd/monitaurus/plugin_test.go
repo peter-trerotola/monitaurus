@@ -141,3 +141,49 @@ func TestPluginReadmeDocumentsTheUsagePattern(t *testing.T) {
 		}
 	}
 }
+
+// TestPluginSkillCommandsExist parses every fenced `monitaurus …` line in the
+// plugin's SKILL.md and resolves its subcommand path and flags against the
+// real command tree, so the skill cannot drift from the binary.
+func TestPluginSkillCommandsExist(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(pluginDir(t), "skills", "monitaurus", "SKILL.md"))
+	if err != nil {
+		t.Fatalf("read SKILL.md: %v", err)
+	}
+	if !strings.HasPrefix(string(raw), "---\n") || !strings.Contains(string(raw), "\ndescription:") {
+		t.Fatal("SKILL.md is missing its frontmatter name/description block")
+	}
+	root := newRootCmd()
+	for _, line := range strings.Split(string(raw), "\n") {
+		line = strings.TrimSpace(line)
+		if !strings.HasPrefix(line, "monitaurus ") {
+			continue
+		}
+		fields := strings.Fields(line)
+		cmd := root
+		var path []string
+		for _, f := range fields[1:] {
+			if strings.HasPrefix(f, "-") || strings.HasPrefix(f, "'") || strings.HasPrefix(f, "\"") {
+				break
+			}
+			next, _, err := cmd.Find([]string{f})
+			if err != nil || next == cmd {
+				break
+			}
+			cmd, path = next, append(path, f)
+		}
+		if len(path) == 0 {
+			t.Errorf("SKILL.md line names no real subcommand: %s", line)
+			continue
+		}
+		for _, f := range fields {
+			if !strings.HasPrefix(f, "--") {
+				continue
+			}
+			name := strings.TrimPrefix(strings.SplitN(f, "=", 2)[0], "--")
+			if cmd.Flags().Lookup(name) == nil && cmd.InheritedFlags().Lookup(name) == nil {
+				t.Errorf("SKILL.md: %q has no flag --%s (line: %s)", strings.Join(path, " "), name, line)
+			}
+		}
+	}
+}

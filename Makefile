@@ -74,6 +74,53 @@ docker-build: ## build the scratch image from a freshly cross-compiled linux bin
 	CGO_ENABLED=0 GOOS=linux $(GO) build -trimpath -ldflags '$(LDFLAGS)' -o $(BINARY) $(PKG)
 	docker build -t $(BINARY):$(VERSION) .
 
+# ── Containerized builds ──────────────────────────────────────────────
+# Every build step can run inside a container, so nothing but a container
+# runtime is needed on the host. Module and build caches live in named
+# volumes, so repeat runs are fast.
+
+CONTAINER ?= docker
+GO_IMAGE ?= golang:alpine
+LINT_IMAGE ?= golangci/golangci-lint:latest-alpine
+GORELEASER_IMAGE ?= ghcr.io/goreleaser/goreleaser:latest
+
+CACHE_VOLUMES := -v monitaurus-gomod:/go/pkg/mod -v monitaurus-gocache:/root/.cache/go-build
+CRUN := $(CONTAINER) run --rm $(CACHE_VOLUMES) -v $(CURDIR):/src -w /src
+
+.PHONY: c-build
+c-build: ## compile the binary inside a container
+	$(CRUN) -e CGO_ENABLED=0 $(GO_IMAGE) \
+		go build -trimpath -ldflags '$(LDFLAGS)' -o $(BINARY) $(PKG)
+
+.PHONY: c-test
+c-test: ## run the test suite inside a container
+	$(CRUN) $(GO_IMAGE) go test ./...
+
+.PHONY: c-race
+c-race: ## run the race-detector suite inside a container (installs the C toolchain alpine lacks)
+	$(CRUN) -e CGO_ENABLED=1 $(GO_IMAGE) \
+		sh -c 'apk add --no-cache build-base >/dev/null && go test -race ./...'
+
+.PHONY: c-vet
+c-vet: ## run go vet inside a container
+	$(CRUN) $(GO_IMAGE) go vet ./...
+
+.PHONY: c-lint
+c-lint: ## run golangci-lint inside a container
+	$(CRUN) $(LINT_IMAGE) golangci-lint run
+
+.PHONY: c-ci
+c-ci: c-build c-vet c-race c-lint ## everything CI checks, all in containers
+
+.PHONY: c-release-dry
+c-release-dry: ## full snapshot release inside the goreleaser container
+	$(CRUN) -e CGO_ENABLED=0 --entrypoint goreleaser $(GORELEASER_IMAGE) \
+		release --snapshot --clean --skip=publish,docker
+
+.PHONY: c-shell
+c-shell: ## interactive shell in the build container
+	$(CRUN) -it $(GO_IMAGE) sh
+
 .PHONY: clean
 clean: ## remove build output
 	rm -rf dist $(BINARY)
