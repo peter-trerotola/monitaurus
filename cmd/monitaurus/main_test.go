@@ -54,7 +54,7 @@ func TestVersionFallsBackToDev(t *testing.T) {
 // TestStubsExitTwo walks every subcommand a later wave still owns. The exit
 // code matters to callers now, even though the behaviour lands later.
 func TestStubsExitTwo(t *testing.T) {
-	for _, name := range []string{"hook", "serve"} {
+	for _, name := range []string{"serve"} {
 		t.Run(name, func(t *testing.T) {
 			_, err := execute(t, name)
 			if err == nil {

@@ -6,17 +6,6 @@ import "github.com/spf13/cobra"
 // so that scripts and docs can be written against them, while the
 // implementations land in a later wave. A stub exits 2.
 
-func newHookCmd() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "hook",
-		Short: "Run as an agent hook, reading a request on stdin",
-		RunE: func(*cobra.Command, []string) error {
-			return notImplemented("hook")
-		},
-	}
-	return cmd
-}
-
 func newServeCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "serve",

@@ -8,6 +8,8 @@
 //	monitaurus wait|watch -c <file>                 the same, from a document
 //	monitaurus check -c <file>                      validate a document
 //	monitaurus sources                              list the compiled-in sources
+//	monitaurus hook <stop|pretooluse>               answer an agent hook on stdin
+//	monitaurus hook <register|ack|list>             manage the outstanding waits
 //	monitaurus version
 //
 // Events are NDJSON on stdout and nothing else is; diagnostics are NDJSON on
@@ -15,7 +17,11 @@
 // branches on: 0 matched or stopped cleanly, 1 runtime failure, 2 usage or
 // configuration, 3 a source gave up, 75 resumable timeout, 124 timeout.
 //
-// `hook` and `serve` are still stubs and exit 2.
+// `serve` is still a stub and exits 2.
+//
+// The `hook` subcommands are the exception to the exit-code contract: they
+// implement an agent runtime's hook protocol and always exit 0, because a hook
+// that fails must not break the session it is attached to.
 package main
 
 import (

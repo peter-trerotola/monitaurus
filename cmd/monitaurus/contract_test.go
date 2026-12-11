@@ -322,7 +322,7 @@ func TestExitTwoUsageErrors(t *testing.T) {
 		{"config and source subcommand together", []string{"wait", "file", "--path", "/tmp/x", "-c", badRegex}},
 		{"check with no file", []string{"check"}},
 		{"check on an invalid file", []string{"check", "-c", badSource}},
-		{"hook is not implemented", []string{"hook"}},
+		{"hook with no subcommand", []string{"hook"}},
 		{"serve is not implemented", []string{"serve"}},
 	}
 	for _, tc := range tests {
