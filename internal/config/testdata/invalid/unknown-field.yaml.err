@@ -1,1 +1,1 @@
-conditions.ci.jqq: unknown field; a condition accepts addr, channel, cmd, css, extract, glob, headers, interval, jq, jsonpath, method, negate, path, proto, regex, repo, send, source, status, timeout, token, url
+conditions.ci.jqq: unknown field; a condition accepts addr, channel, cmd, css, event, extract, glob, headers, interval, jq, jsonpath, method, mode, negate, path, ping_interval, pr, proto, reflection, regex, repo, request, send, source, status, timeout, token, transport, url, workflow

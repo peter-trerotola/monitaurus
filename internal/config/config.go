@@ -100,6 +100,31 @@ type Condition struct {
 	Send string `yaml:"send" json:"send"`
 	// Proto is the path to the descriptor the grpc source reflects over.
 	Proto string `yaml:"proto" json:"proto"`
+	// Reflection asks the grpc source to describe its method from the
+	// server's own reflection service instead of a descriptor file.
+	// Exactly one of Proto and Reflection is needed.
+	Reflection bool `yaml:"reflection" json:"reflection"`
+	// Mode selects how the grpc source observes its method: "auto",
+	// "stream" or "poll".
+	Mode string `yaml:"mode" json:"mode"`
+	// Request is the grpc request message, written in protobuf JSON. It is
+	// an alternative spelling of Send for the grpc source.
+	Request string `yaml:"request" json:"request"`
+	// Event is the thing the github source watches: "checks", "review",
+	// "comment", "workflow-run" or "release".
+	Event string `yaml:"event" json:"event"`
+	// PR is the pull request (or issue) number the github source watches.
+	// It is required for the per-PR events and must be absent otherwise.
+	PR int `yaml:"pr" json:"pr"`
+	// Workflow restricts the github source's "workflow-run" event to runs
+	// of one workflow, named by its name, file name or path.
+	Workflow string `yaml:"workflow" json:"workflow"`
+	// Transport selects how the github source calls the API: "auto", "gh"
+	// or "rest".
+	Transport string `yaml:"transport" json:"transport"`
+	// PingInterval is how often the ws source pings for liveness. Zero
+	// means the source's own default; a negative value disables pinging.
+	PingInterval Duration `yaml:"ping_interval" json:"ping_interval"`
 	// Token is the credential this source authenticates with. It must be a
 	// credential reference or a template, never a literal secret.
 	Token string `yaml:"token" json:"token"`
@@ -158,10 +183,34 @@ var specs = map[string]spec{
 	"file":   {require: []string{"path"}, matchers: []string{"regex", "jq", "jsonpath", "glob"}, discrete: true},
 	"exec":   {require: []string{"cmd"}, matchers: []string{"regex", "jq", "jsonpath"}},
 	"sse":    {require: []string{"url"}, accept: []string{"headers", "token"}, matchers: []string{"regex", "jq", "jsonpath"}, discrete: true},
-	"ws":     {require: []string{"url"}, accept: []string{"headers", "send", "token"}, matchers: []string{"regex", "jq", "jsonpath"}, discrete: true},
-	"grpc":   {require: []string{"addr", "method"}, accept: []string{"headers", "send", "proto", "token"}, matchers: []string{"regex", "jq", "jsonpath"}},
+	"ws":     {require: []string{"url"}, accept: []string{"headers", "send", "token", "ping_interval"}, matchers: []string{"regex", "jq", "jsonpath"}, discrete: true},
+	"grpc":   {require: []string{"addr", "method"}, accept: []string{"send", "request", "proto", "reflection", "mode", "token"}, matchers: []string{"regex", "jq", "jsonpath"}},
 	"slack":  {require: []string{"channel"}, accept: []string{"token"}, matchers: []string{"regex", "jq", "jsonpath"}},
-	"github": {require: []string{"repo"}, accept: []string{"method", "token"}, matchers: []string{"regex", "jq", "jsonpath"}},
+	"github": {require: []string{"repo"}, accept: []string{"event", "pr", "workflow", "transport", "token"}, matchers: []string{"regex", "jq", "jsonpath"}, discrete: true},
+}
+
+// GRPCModes are the values [Condition.Mode] may take, mirroring grpcsrc's own
+// modes. Empty means the first of them.
+var GRPCModes = []string{"auto", "stream", "poll"}
+
+// GitHubEvents are the values [Condition.Event] may take, mirroring ghsrc's
+// own events.
+var GitHubEvents = []string{"checks", "review", "comment", "workflow-run", "release"}
+
+// GitHubTransports are the values [Condition.Transport] may take, mirroring
+// ghsrc's own transports. Empty means the first of them.
+var GitHubTransports = []string{"auto", "gh", "rest"}
+
+// checkOneOf records an error when value is not one of want. The lists above
+// duplicate the source packages' constants on purpose: config must not import
+// a source, and a stale list is caught by a test that compares the two.
+func checkOneOf(path, value string, want []string, errs *ErrorList) {
+	for _, w := range want {
+		if value == w {
+			return
+		}
+	}
+	errs.addf(path, "want one of %s, got %q", strings.Join(want, ", "), value)
 }
 
 // statusSources are the sources whose observations carry an HTTP status, and
@@ -696,16 +745,26 @@ func (f *File) Validate() error {
 // set reports which of a condition's optional fields are filled in.
 func (c Condition) set() map[string]bool {
 	return map[string]bool{
-		"url":      c.URL != "",
-		"path":     c.Path != "",
-		"cmd":      len(c.Cmd) > 0,
-		"addr":     c.Addr != "",
-		"method":   c.Method != "",
-		"channel":  c.Channel != "",
-		"repo":     c.Repo != "",
-		"headers":  len(c.Headers) > 0,
-		"send":     c.Send != "",
-		"proto":    c.Proto != "",
+		"url":     c.URL != "",
+		"path":    c.Path != "",
+		"cmd":     len(c.Cmd) > 0,
+		"addr":    c.Addr != "",
+		"method":  c.Method != "",
+		"channel": c.Channel != "",
+		"repo":    c.Repo != "",
+		"headers": len(c.Headers) > 0,
+		"send":    c.Send != "",
+		"proto":   c.Proto != "",
+
+		"reflection":    c.Reflection,
+		"mode":          c.Mode != "",
+		"request":       c.Request != "",
+		"event":         c.Event != "",
+		"pr":            c.PR != 0,
+		"workflow":      c.Workflow != "",
+		"transport":     c.Transport != "",
+		"ping_interval": c.PingInterval != 0,
+
 		"token":    c.Token != "",
 		"regex":    c.Regex != "",
 		"jq":       c.JQ != "",
@@ -832,6 +891,21 @@ func (c Condition) validate(path, name string, errs *ErrorList) {
 		if err := checkStatus(c.Status); err != nil {
 			errs.addf(join(path, "status"), "%v", err)
 		}
+	}
+
+	// Enumerated source fields. A misspelled "relase" would otherwise only
+	// be caught by the source constructor, which cannot name the path.
+	if set["mode"] && allowed["mode"] {
+		checkOneOf(join(path, "mode"), c.Mode, GRPCModes, errs)
+	}
+	if set["event"] && allowed["event"] {
+		checkOneOf(join(path, "event"), c.Event, GitHubEvents, errs)
+	}
+	if set["transport"] && allowed["transport"] {
+		checkOneOf(join(path, "transport"), c.Transport, GitHubTransports, errs)
+	}
+	if c.PR < 0 {
+		errs.addf(join(path, "pr"), "must be a positive pull request number, got %d", c.PR)
 	}
 
 	if c.Interval < 0 {
@@ -1139,6 +1213,22 @@ type FlagInput struct {
 	Proto   string
 	Token   string
 
+	// SourceMode, Request and Reflection are the grpc source's own flags.
+	// SourceMode is spelled apart from [FlagInput.Mode], which is the
+	// run's any/all mode.
+	SourceMode string
+	Request    string
+	Reflection bool
+	// Event, PR, Workflow and Transport are the github source's own flags.
+	Event     string
+	PR        int
+	Workflow  string
+	Transport string
+	// PingInterval is the ws source's liveness cadence, as the user typed
+	// it. A negative value disables pinging, so unlike the other durations
+	// it is not required to be positive.
+	PingInterval string
+
 	// Regex, JQ, CSS, JSONPath, Glob and Status are the matcher flags; at
 	// most one of the first five may be set.
 	Regex    string
@@ -1201,13 +1291,28 @@ func FlagConfig(in FlagInput) (*File, error) {
 		},
 	}
 
+	pingInterval, err := parseDuration(in.PingInterval)
+	if err != nil {
+		errs.addf("--ping-interval", "%v", err)
+	}
+
 	c := Condition{
-		Source:   in.Source,
-		Method:   in.Method,
-		Headers:  in.Headers,
-		Send:     in.Send,
-		Proto:    in.Proto,
-		Token:    in.Token,
+		Source:  in.Source,
+		Method:  in.Method,
+		Headers: in.Headers,
+		Send:    in.Send,
+		Proto:   in.Proto,
+		Token:   in.Token,
+
+		Mode:         in.SourceMode,
+		Request:      in.Request,
+		Reflection:   in.Reflection,
+		Event:        in.Event,
+		PR:           in.PR,
+		Workflow:     in.Workflow,
+		Transport:    in.Transport,
+		PingInterval: pingInterval,
+
 		Regex:    in.Regex,
 		JQ:       in.JQ,
 		CSS:      in.CSS,
