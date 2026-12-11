@@ -13,7 +13,7 @@ Alternates, all <= 80 chars:
 
 ## URL
 
-`https://github.com/petertrerotola/monitaurus`
+`https://github.com/peter-trerotola/monitaurus`
 
 ## Body
 
@@ -47,7 +47,7 @@ $ echo $?
 Ten-second demo you can run without a server:
 
 ```sh
-go install github.com/petertrerotola/monitaurus/cmd/monitaurus@latest
+go install github.com/peter-trerotola/monitaurus/cmd/monitaurus@latest
 
 # in one shell
 monitaurus wait file --path /tmp/log.txt --regex 'deploy complete' --timeout 5m

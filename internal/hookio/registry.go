@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/petertrerotola/monitaurus/internal/event/state"
+	"github.com/peter-trerotola/monitaurus/internal/event/state"
 )
 
 // RegistryVersion is the wait-registry schema version, written to every file

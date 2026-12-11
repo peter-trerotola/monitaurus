@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/petertrerotola/monitaurus/internal/source"
-	"github.com/petertrerotola/monitaurus/internal/source/httpsrc"
-	"github.com/petertrerotola/monitaurus/internal/testkit"
+	"github.com/peter-trerotola/monitaurus/internal/source"
+	"github.com/peter-trerotola/monitaurus/internal/source/httpsrc"
+	"github.com/peter-trerotola/monitaurus/internal/testkit"
 )
 
 // run starts the source in the background and returns the observation channel

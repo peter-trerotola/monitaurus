@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/petertrerotola/monitaurus/internal/event"
+	"github.com/peter-trerotola/monitaurus/internal/event"
 )
 
 var ts = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)

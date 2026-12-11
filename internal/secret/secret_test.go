@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/petertrerotola/monitaurus/internal/secret"
+	"github.com/peter-trerotola/monitaurus/internal/secret"
 )
 
 // The keyring schemes are not exercised here: touching the OS keyring from a

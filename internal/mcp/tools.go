@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"strconv"
 
-	"github.com/petertrerotola/monitaurus/internal/config"
-	"github.com/petertrerotola/monitaurus/internal/event"
+	"github.com/peter-trerotola/monitaurus/internal/config"
+	"github.com/peter-trerotola/monitaurus/internal/event"
 )
 
 // Tool names, which are part of the server's contract with an agent.

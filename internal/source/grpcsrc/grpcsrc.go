@@ -49,8 +49,8 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/dynamicpb"
 
-	"github.com/petertrerotola/monitaurus/internal/clock"
-	"github.com/petertrerotola/monitaurus/internal/source"
+	"github.com/peter-trerotola/monitaurus/internal/clock"
+	"github.com/peter-trerotola/monitaurus/internal/source"
 )
 
 // SourceKind is the value every observation carries in its Source field.

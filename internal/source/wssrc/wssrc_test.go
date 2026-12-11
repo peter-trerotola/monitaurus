@@ -13,9 +13,9 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/petertrerotola/monitaurus/internal/source"
-	"github.com/petertrerotola/monitaurus/internal/source/wssrc"
-	"github.com/petertrerotola/monitaurus/internal/testkit"
+	"github.com/peter-trerotola/monitaurus/internal/source"
+	"github.com/peter-trerotola/monitaurus/internal/source/wssrc"
+	"github.com/peter-trerotola/monitaurus/internal/testkit"
 )
 
 // testTimeout keeps every test well inside the two-second budget: a test that

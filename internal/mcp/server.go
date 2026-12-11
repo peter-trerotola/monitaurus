@@ -9,9 +9,9 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/petertrerotola/monitaurus/internal/config"
-	"github.com/petertrerotola/monitaurus/internal/engine"
-	"github.com/petertrerotola/monitaurus/internal/event"
+	"github.com/peter-trerotola/monitaurus/internal/config"
+	"github.com/peter-trerotola/monitaurus/internal/engine"
+	"github.com/peter-trerotola/monitaurus/internal/event"
 )
 
 // ProtocolVersion is the MCP revision this server implements and reports from

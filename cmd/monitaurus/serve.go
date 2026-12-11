@@ -9,11 +9,11 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/petertrerotola/monitaurus/internal/config"
-	"github.com/petertrerotola/monitaurus/internal/engine"
-	"github.com/petertrerotola/monitaurus/internal/event"
-	"github.com/petertrerotola/monitaurus/internal/mcp"
-	"github.com/petertrerotola/monitaurus/internal/secret"
+	"github.com/peter-trerotola/monitaurus/internal/config"
+	"github.com/peter-trerotola/monitaurus/internal/engine"
+	"github.com/peter-trerotola/monitaurus/internal/event"
+	"github.com/peter-trerotola/monitaurus/internal/mcp"
+	"github.com/peter-trerotola/monitaurus/internal/secret"
 )
 
 func newServeCmd() *cobra.Command {

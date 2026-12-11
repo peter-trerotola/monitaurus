@@ -42,7 +42,7 @@ nothing else changes about how you read it.
 ## Install
 
 ```sh
-go install github.com/petertrerotola/monitaurus/cmd/monitaurus@latest
+go install github.com/peter-trerotola/monitaurus/cmd/monitaurus@latest
 monitaurus version
 ```
 
@@ -50,10 +50,10 @@ Other channels, all built by the release pipeline:
 
 ```sh
 # Homebrew (available at v1.0 — the tap is published with the first release)
-brew install petertrerotola/monitaurus/monitaurus
+brew install peter-trerotola/monitaurus/monitaurus
 
 # Docker (available at v1.0)
-docker run --rm ghcr.io/petertrerotola/monitaurus:latest version
+docker run --rm ghcr.io/peter-trerotola/monitaurus:latest version
 
 # Debian/Ubuntu (available at v1.0)
 sudo dpkg -i monitaurus_linux_amd64.deb
@@ -62,7 +62,7 @@ sudo dpkg -i monitaurus_linux_amd64.deb
 sudo rpm -i monitaurus_linux_amd64.rpm
 
 # Windows, Scoop (available at v1.0)
-scoop bucket add monitaurus https://github.com/petertrerotola/scoop-monitaurus && scoop install monitaurus
+scoop bucket add monitaurus https://github.com/peter-trerotola/scoop-monitaurus && scoop install monitaurus
 ```
 
 `go install` works today against any commit. The Homebrew tap, the Scoop

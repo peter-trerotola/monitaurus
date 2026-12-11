@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/petertrerotola/monitaurus/internal/source"
-	"github.com/petertrerotola/monitaurus/internal/source/execsrc"
-	"github.com/petertrerotola/monitaurus/internal/testkit"
+	"github.com/peter-trerotola/monitaurus/internal/source"
+	"github.com/peter-trerotola/monitaurus/internal/source/execsrc"
+	"github.com/peter-trerotola/monitaurus/internal/testkit"
 )
 
 // TestMain lets [testkit.ExecStub] re-execute this binary as a scripted

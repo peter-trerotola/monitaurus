@@ -8,7 +8,7 @@ import (
 
 	"github.com/slack-go/slack"
 
-	"github.com/petertrerotola/monitaurus/internal/source"
+	"github.com/peter-trerotola/monitaurus/internal/source"
 )
 
 // kind is how a Slack failure should be treated.

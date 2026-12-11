@@ -9,7 +9,7 @@ import (
 	"github.com/slack-go/slack/slackevents"
 	"github.com/slack-go/slack/socketmode"
 
-	"github.com/petertrerotola/monitaurus/internal/source"
+	"github.com/peter-trerotola/monitaurus/internal/source"
 )
 
 // Socket is one Socket Mode session: a stream of events, a Run that drives it,

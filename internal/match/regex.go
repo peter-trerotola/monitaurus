@@ -5,7 +5,7 @@ import (
 	"regexp"
 	"strconv"
 
-	"github.com/petertrerotola/monitaurus/internal/source"
+	"github.com/peter-trerotola/monitaurus/internal/source"
 )
 
 // RegexSpec describes a [RegexMatcher].

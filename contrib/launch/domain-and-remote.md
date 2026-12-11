@@ -4,7 +4,7 @@ Every step here is **yours to run** — these create public resources and spend
 money, so nothing in this repo does them automatically. Work top to bottom; the
 later steps depend on the earlier ones.
 
-Assumes `gh auth status` is already authenticated as `petertrerotola` with the
+Assumes `gh auth status` is already authenticated as `peter-trerotola` with the
 `repo`, `write:packages` and `workflow` scopes. Check with:
 
 ```sh
@@ -33,7 +33,7 @@ gh auth status
 ```sh
 cd /Users/petros/code/monitaurus
 
-gh repo create petertrerotola/monitaurus \
+gh repo create peter-trerotola/monitaurus \
   --public \
   --source=. \
   --remote=origin \
@@ -53,20 +53,20 @@ git push origin --tags
 Set topics, which several awesome-lists and Glama read:
 
 ```sh
-gh repo edit petertrerotola/monitaurus --add-topic \
+gh repo edit peter-trerotola/monitaurus --add-topic \
   cli,golang,devops,ci,mcp,mcp-server,claude-code,agents,monitoring,wait
 ```
 
 Turn on the things a public repo should have:
 
 ```sh
-gh repo edit petertrerotola/monitaurus \
+gh repo edit peter-trerotola/monitaurus \
   --enable-issues \
   --enable-discussions \
   --delete-branch-on-merge
 ```
 
-- [ ] Repo visible at https://github.com/petertrerotola/monitaurus
+- [ ] Repo visible at https://github.com/peter-trerotola/monitaurus
 - [ ] CI run triggered by the push is green on all three OSes
 - [ ] Description and topics set
 
@@ -78,7 +78,7 @@ The tap must exist **before** the release workflow runs, or the workflow's
 formula push fails.
 
 ```sh
-gh repo create petertrerotola/homebrew-monitaurus \
+gh repo create peter-trerotola/homebrew-monitaurus \
   --public \
   --description "Homebrew tap for monitaurus" \
   --add-readme \
@@ -90,7 +90,7 @@ The release workflow needs a token that can push to that repo. A default
 **Contents: read and write** on `homebrew-monitaurus` only, then:
 
 ```sh
-gh secret set HOMEBREW_TAP_TOKEN --repo petertrerotola/monitaurus
+gh secret set HOMEBREW_TAP_TOKEN --repo peter-trerotola/monitaurus
 # paste the PAT when prompted
 ```
 
@@ -101,7 +101,7 @@ gh secret set HOMEBREW_TAP_TOKEN --repo petertrerotola/monitaurus
 Post-release, the install path users get is:
 
 ```sh
-brew install petertrerotola/monitaurus/monitaurus
+brew install peter-trerotola/monitaurus/monitaurus
 ```
 
 ---
@@ -109,7 +109,7 @@ brew install petertrerotola/monitaurus/monitaurus
 ## 3. Create the Scoop bucket
 
 ```sh
-gh repo create petertrerotola/scoop-monitaurus \
+gh repo create peter-trerotola/scoop-monitaurus \
   --public \
   --description "Scoop bucket for monitaurus" \
   --add-readme \
@@ -120,7 +120,7 @@ Same token question: if the workflow pushes the manifest, reuse the PAT (grant
 it Contents write on this repo too) and set it:
 
 ```sh
-gh secret set SCOOP_BUCKET_TOKEN --repo petertrerotola/monitaurus
+gh secret set SCOOP_BUCKET_TOKEN --repo peter-trerotola/monitaurus
 ```
 
 - [ ] Bucket repo exists
@@ -129,7 +129,7 @@ gh secret set SCOOP_BUCKET_TOKEN --repo petertrerotola/monitaurus
 Post-release install path:
 
 ```sh
-scoop bucket add monitaurus https://github.com/petertrerotola/scoop-monitaurus
+scoop bucket add monitaurus https://github.com/peter-trerotola/scoop-monitaurus
 scoop install monitaurus
 ```
 
@@ -145,7 +145,7 @@ prerequisite for mcp-registry.md, not an optional extra.
    *Read and write permissions* is selected:
 
    ```sh
-   gh api -X PUT repos/petertrerotola/monitaurus/actions/permissions/workflow \
+   gh api -X PUT repos/peter-trerotola/monitaurus/actions/permissions/workflow \
      -f default_workflow_permissions=write \
      -F can_approve_pull_request_reviews=false
    ```
@@ -170,13 +170,13 @@ prerequisite for mcp-registry.md, not an optional extra.
 
 3. The first push creates the package as **private**. After the release, make
    it public and link it to the repo — do this in
-   **github.com/users/petertrerotola/packages → monitaurus → Package settings**,
+   **github.com/users/peter-trerotola/packages → monitaurus → Package settings**,
    since there is no stable CLI for package visibility.
 
 - [ ] Workflow permissions set to read/write
 - [ ] `packages: write` present in release.yml
 - [ ] (after release) package visibility set to public
-- [ ] `docker pull ghcr.io/petertrerotola/monitaurus:1.0.0` works from a clean
+- [ ] `docker pull ghcr.io/peter-trerotola/monitaurus:1.0.0` works from a clean
       machine with no auth
 
 ---
@@ -219,7 +219,7 @@ unreachable until the cert is issued.
    And a CNAME for `www`:
 
    ```
-   CNAME www  petertrerotola.github.io.
+   CNAME www  peter-trerotola.github.io.
    ```
 
    Verify GitHub's current Pages IPs before trusting the list above — they do
@@ -232,13 +232,13 @@ unreachable until the cert is issued.
 
 4. **Verify the domain** so nobody else can claim it on Pages. In
    **github.com/settings/pages → Verified domains**, add `monitaurus.dev`; it
-   gives you a `_github-pages-challenge-petertrerotola` TXT record to add.
+   gives you a `_github-pages-challenge-peter-trerotola` TXT record to add.
    Do this before step 5.
 
 5. **Enable Pages with `docs/` as the source.**
 
    ```sh
-   gh api -X POST repos/petertrerotola/monitaurus/pages \
+   gh api -X POST repos/peter-trerotola/monitaurus/pages \
      -f 'source[branch]=main' \
      -f 'source[path]=/docs'
    ```
@@ -246,7 +246,7 @@ unreachable until the cert is issued.
    Then set the custom domain and force HTTPS:
 
    ```sh
-   gh api -X PUT repos/petertrerotola/monitaurus/pages \
+   gh api -X PUT repos/peter-trerotola/monitaurus/pages \
      -f cname=monitaurus.dev \
      -F https_enforced=true
    ```
@@ -299,8 +299,8 @@ git push origin v1.0.0
 Watch it:
 
 ```sh
-gh run watch --repo petertrerotola/monitaurus
-gh release view v1.0.0 --repo petertrerotola/monitaurus
+gh run watch --repo peter-trerotola/monitaurus
+gh release view v1.0.0 --repo peter-trerotola/monitaurus
 ```
 
 - [ ] Release workflow green
@@ -316,9 +316,9 @@ Then verify the install paths a stranger will actually use, each on a clean
 machine or container:
 
 ```sh
-go install github.com/petertrerotola/monitaurus/cmd/monitaurus@latest && monitaurus version
-brew install petertrerotola/monitaurus/monitaurus && monitaurus version
-docker run --rm ghcr.io/petertrerotola/monitaurus:1.0.0 version
+go install github.com/peter-trerotola/monitaurus/cmd/monitaurus@latest && monitaurus version
+brew install peter-trerotola/monitaurus/monitaurus && monitaurus version
+docker run --rm ghcr.io/peter-trerotola/monitaurus:1.0.0 version
 ```
 
 **Do not post anything anywhere until all three of those succeed.** A broken
@@ -328,7 +328,7 @@ entire burst of attention into nothing.
 If a release is broken, delete and re-tag rather than shipping a patch over it:
 
 ```sh
-gh release delete v1.0.0 --repo petertrerotola/monitaurus --yes
+gh release delete v1.0.0 --repo peter-trerotola/monitaurus --yes
 git push origin :refs/tags/v1.0.0
 git tag -d v1.0.0
 # fix, then re-tag

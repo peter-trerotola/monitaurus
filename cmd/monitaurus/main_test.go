@@ -7,7 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/petertrerotola/monitaurus/internal/engine"
+	"github.com/peter-trerotola/monitaurus/internal/engine"
 )
 
 // execute runs the command tree with args, capturing its output.

@@ -9,7 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/petertrerotola/monitaurus/internal/hookio"
+	"github.com/peter-trerotola/monitaurus/internal/hookio"
 )
 
 // sharedSession is the session id used when no agent session is known. An

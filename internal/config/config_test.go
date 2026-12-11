@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/petertrerotola/monitaurus/internal/config"
+	"github.com/peter-trerotola/monitaurus/internal/config"
 )
 
 const sample = `

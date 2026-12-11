@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/petertrerotola/monitaurus/internal/clock"
-	"github.com/petertrerotola/monitaurus/internal/source"
+	"github.com/peter-trerotola/monitaurus/internal/clock"
+	"github.com/peter-trerotola/monitaurus/internal/source"
 )
 
 // Debounce and dedupe defaults.

@@ -27,7 +27,7 @@ gets re-read every turn after. At a ~2k-token round trip and a 30-second
 cadence that's about 240k tokens an hour to learn one bit of information. On a
 long deploy the waiting eats the context the actual work needed.
 
-So I wrote [monitaurus](https://github.com/petertrerotola/monitaurus), a Go
+So I wrote [monitaurus](https://github.com/peter-trerotola/monitaurus), a Go
 CLI that blocks until a condition is true and exits with a code saying what
 happened, plus a Claude Code plugin that wires it into the agent loop. MIT,
 single static binary.
@@ -125,7 +125,7 @@ never break your session.
 ### Install
 
 ```sh
-go install github.com/petertrerotola/monitaurus/cmd/monitaurus@latest
+go install github.com/peter-trerotola/monitaurus/cmd/monitaurus@latest
 monitaurus version
 ```
 

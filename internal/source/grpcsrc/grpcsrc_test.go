@@ -13,9 +13,9 @@ import (
 
 	"google.golang.org/grpc"
 
-	"github.com/petertrerotola/monitaurus/internal/source"
-	"github.com/petertrerotola/monitaurus/internal/source/grpcsrc"
-	"github.com/petertrerotola/monitaurus/internal/testkit"
+	"github.com/peter-trerotola/monitaurus/internal/source"
+	"github.com/peter-trerotola/monitaurus/internal/source/grpcsrc"
+	"github.com/peter-trerotola/monitaurus/internal/testkit"
 )
 
 // recvTimeout bounds every wait in these tests, so a hung source fails the

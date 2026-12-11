@@ -9,12 +9,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/petertrerotola/monitaurus/internal/engine"
-	"github.com/petertrerotola/monitaurus/internal/event"
-	"github.com/petertrerotola/monitaurus/internal/event/state"
-	"github.com/petertrerotola/monitaurus/internal/match"
-	"github.com/petertrerotola/monitaurus/internal/source"
-	"github.com/petertrerotola/monitaurus/internal/testkit"
+	"github.com/peter-trerotola/monitaurus/internal/engine"
+	"github.com/peter-trerotola/monitaurus/internal/event"
+	"github.com/peter-trerotola/monitaurus/internal/event/state"
+	"github.com/peter-trerotola/monitaurus/internal/match"
+	"github.com/peter-trerotola/monitaurus/internal/source"
+	"github.com/peter-trerotola/monitaurus/internal/testkit"
 )
 
 // --- helpers ---------------------------------------------------------------

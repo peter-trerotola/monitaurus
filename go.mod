@@ -1,4 +1,4 @@
-module github.com/petertrerotola/monitaurus
+module github.com/peter-trerotola/monitaurus
 
 go 1.25.4
 

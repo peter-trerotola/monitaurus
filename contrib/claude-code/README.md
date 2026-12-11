@@ -19,7 +19,7 @@ broken hook can never break a session.
 1. Put `monitaurus` on `PATH`:
 
    ```sh
-   go install github.com/petertrerotola/monitaurus/cmd/monitaurus@latest
+   go install github.com/peter-trerotola/monitaurus/cmd/monitaurus@latest
    monitaurus version
    ```
 

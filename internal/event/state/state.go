@@ -20,7 +20,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/petertrerotola/monitaurus/internal/event"
+	"github.com/peter-trerotola/monitaurus/internal/event"
 )
 
 // Version is the state-file schema version. It is written to every file so a

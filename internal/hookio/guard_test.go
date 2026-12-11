@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/petertrerotola/monitaurus/internal/hookio"
+	"github.com/peter-trerotola/monitaurus/internal/hookio"
 )
 
 func TestGuardBashDeniesPollingLoops(t *testing.T) {

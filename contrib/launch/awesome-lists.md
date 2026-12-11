@@ -6,7 +6,7 @@ and check the list isn't archived.
 
 Universal preconditions (all of these gate every PR here):
 
-- [ ] `github.com/petertrerotola/monitaurus` exists, is public, and `main` is pushed
+- [ ] `github.com/peter-trerotola/monitaurus` exists, is public, and `main` is pushed
 - [ ] `v1.0.0` tagged and the release has downloadable binaries
 - [ ] README's "Under construction / subcommands are stubs" banner removed
 - [ ] LICENSE present (MIT — already in the repo)
@@ -32,12 +32,12 @@ a brand-new account reads as spam to maintainers who all watch each other.
 Entry:
 
 ```markdown
-- [monitaurus](https://github.com/petertrerotola/monitaurus) - Block until an external condition holds, then exit with a code that says why and one NDJSON event that says what.
+- [monitaurus](https://github.com/peter-trerotola/monitaurus) - Block until an external condition holds, then exit with a code that says why and one NDJSON event that says what.
 ```
 
 - [ ] Repo at least 3 weeks old
 - [ ] `golangci-lint run` clean (`.golangci.yml` is in the repo)
-- [ ] pkg.go.dev page rendered for `github.com/petertrerotola/monitaurus`
+- [ ] pkg.go.dev page rendered for `github.com/peter-trerotola/monitaurus`
 - [ ] Inserted in correct alphabetical position within the section
 - [ ] One entry per PR, no other changes
 
@@ -52,7 +52,7 @@ PR body (awesome-go's template asks these questions; answer them inline):
 ```markdown
 Adding monitaurus to Utilities.
 
-**Link:** https://github.com/petertrerotola/monitaurus
+**Link:** https://github.com/peter-trerotola/monitaurus
 
 **What it does:** A single-binary CLI that blocks until an external condition
 is satisfied — an HTTP endpoint answers with the right body, a file or glob
@@ -89,9 +89,9 @@ instead of polling for it.
 Entry (Markdown form):
 
 ```markdown
-### [monitaurus](https://github.com/petertrerotola/monitaurus)
+### [monitaurus](https://github.com/peter-trerotola/monitaurus)
 
-&nbsp;&nbsp;&nbsp;&nbsp;Author: [Peter Trerotola](https://github.com/petertrerotola) &nbsp;&nbsp;|&nbsp;&nbsp; License: MIT
+&nbsp;&nbsp;&nbsp;&nbsp;Author: [Peter Trerotola](https://github.com/peter-trerotola) &nbsp;&nbsp;|&nbsp;&nbsp; License: MIT
 
 A `Stop` hook that will not let the agent end its turn while a wait it started
 is still outstanding, and a `PreToolUse` hook that denies hand-rolled Bash
@@ -103,7 +103,7 @@ and exits with a code saying what happened, so waiting costs no tokens.
 Single-line form, if the section uses a flat list:
 
 ```markdown
-- [monitaurus](https://github.com/petertrerotola/monitaurus) - Stop hook that holds the turn open until a registered wait is acked, plus a PreToolUse guard against sleep-loops; backed by a CLI that blocks on external conditions so waiting costs no tokens.
+- [monitaurus](https://github.com/peter-trerotola/monitaurus) - Stop hook that holds the turn open until a registered wait is acked, plus a PreToolUse guard against sleep-loops; backed by a CLI that blocks on external conditions so waiting costs no tokens.
 ```
 
 - [ ] CONTRIBUTING.md read; used the form/script if required
@@ -120,9 +120,9 @@ PR body:
 
 ```markdown
 **Resource:** monitaurus
-**Link:** https://github.com/petertrerotola/monitaurus
+**Link:** https://github.com/peter-trerotola/monitaurus
 **Section:** Hooks
-**Author:** @petertrerotola
+**Author:** @peter-trerotola
 **License:** MIT
 
 A Claude Code plugin (in `contrib/claude-code`, installable as-is) plus the CLI
@@ -146,7 +146,7 @@ broken hook can never break a session.
 Also ships `monitaurus serve`, an MCP server over stdio with `watch_start`,
 `watch_result`, `watch_cancel` and `watch_list`.
 
-Install is `go install github.com/petertrerotola/monitaurus/cmd/monitaurus@latest`
+Install is `go install github.com/peter-trerotola/monitaurus/cmd/monitaurus@latest`
 plus the plugin directory, or copying one `hooks` block into settings.json.
 Tested on Linux, macOS and Windows. MIT.
 ```
@@ -169,11 +169,11 @@ Tested on Linux, macOS and Windows. MIT.
 Entry:
 
 ```markdown
-- [petertrerotola/monitaurus](https://github.com/petertrerotola/monitaurus) 🏎️ 🏠 - Wait for external events instead of polling them. Start a watch on an HTTP endpoint, file, command or SSE stream and collect its result as a tool call, so an agent spends no tokens while blocked.
+- [peter-trerotola/monitaurus](https://github.com/peter-trerotola/monitaurus) 🏎️ 🏠 - Wait for external events instead of polling them. Start a watch on an HTTP endpoint, file, command or SSE stream and collect its result as a tool call, so an agent spends no tokens while blocked.
 ```
 
 - [ ] Legend marks verified against the current README legend
-- [ ] Alphabetical position within the section correct (`petertrerotola/...`)
+- [ ] Alphabetical position within the section correct (`peter-trerotola/...`)
 - [ ] Only one line changed
 
 PR title:
@@ -187,8 +187,8 @@ PR body:
 ```markdown
 Adding monitaurus under Developer Tools.
 
-**Repo:** https://github.com/petertrerotola/monitaurus
-**Install:** `go install github.com/petertrerotola/monitaurus/cmd/monitaurus@latest`
+**Repo:** https://github.com/peter-trerotola/monitaurus
+**Install:** `go install github.com/peter-trerotola/monitaurus/cmd/monitaurus@latest`
 **Run:** `monitaurus serve` (stdio transport; no network listener)
 **Language:** Go (🏎️), local-only (🏠), MIT
 
@@ -225,7 +225,7 @@ awesome-selfhosted requires a demo/docs link, a language tag and an SPDX
 licence tag, and requires the project to be at least a few weeks old):
 
 ```markdown
-- [monitaurus](https://github.com/petertrerotola/monitaurus) - Waits until an external condition holds — an HTTP endpoint answers, a file changes, an SSE stream delivers — then exits with a status code and one NDJSON event. `MIT` `Go`
+- [monitaurus](https://github.com/peter-trerotola/monitaurus) - Waits until an external condition holds — an HTTP endpoint answers, a file changes, an SSE stream delivers — then exits with a status code and one NDJSON event. `MIT` `Go`
 ```
 
 - [ ] (blocked) project exposes a hosted service, not just a CLI
@@ -239,7 +239,7 @@ licence tag, and requires the project to be at least a few weeks old):
       `- [name](link) - Description.`
 
       ```markdown
-      - [monitaurus](https://github.com/petertrerotola/monitaurus) - Block until an external condition holds, then exit with a code that says why.
+      - [monitaurus](https://github.com/peter-trerotola/monitaurus) - Block until an external condition holds, then exit with a code that says why.
       ```
 
 - [ ] **Claude Code plugin marketplaces** — once a marketplace manifest serving

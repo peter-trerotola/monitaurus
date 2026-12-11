@@ -4,7 +4,7 @@ import (
 	"context"
 	"sync"
 
-	"github.com/petertrerotola/monitaurus/internal/source"
+	"github.com/peter-trerotola/monitaurus/internal/source"
 )
 
 // ScriptedSource is a [source.Source] that emits a fixed list of observations

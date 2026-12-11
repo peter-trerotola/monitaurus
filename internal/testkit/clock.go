@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/petertrerotola/monitaurus/internal/clock"
+	"github.com/peter-trerotola/monitaurus/internal/clock"
 )
 
 // Clock is a manual-advance [clock.Clock]. Time moves only when a test calls

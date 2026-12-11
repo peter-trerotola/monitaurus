@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/petertrerotola/monitaurus/internal/engine"
-	"github.com/petertrerotola/monitaurus/internal/event"
+	"github.com/peter-trerotola/monitaurus/internal/engine"
+	"github.com/peter-trerotola/monitaurus/internal/event"
 )
 
 // maxKeptEvents is how many of a run's most recent match events watch_result

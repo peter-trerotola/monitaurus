@@ -10,16 +10,16 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
-	"github.com/petertrerotola/monitaurus/internal/config"
-	"github.com/petertrerotola/monitaurus/internal/source"
-	"github.com/petertrerotola/monitaurus/internal/source/execsrc"
-	"github.com/petertrerotola/monitaurus/internal/source/filesrc"
-	"github.com/petertrerotola/monitaurus/internal/source/ghsrc"
-	"github.com/petertrerotola/monitaurus/internal/source/grpcsrc"
-	"github.com/petertrerotola/monitaurus/internal/source/httpsrc"
-	"github.com/petertrerotola/monitaurus/internal/source/slacksrc"
-	"github.com/petertrerotola/monitaurus/internal/source/ssesrc"
-	"github.com/petertrerotola/monitaurus/internal/source/wssrc"
+	"github.com/peter-trerotola/monitaurus/internal/config"
+	"github.com/peter-trerotola/monitaurus/internal/source"
+	"github.com/peter-trerotola/monitaurus/internal/source/execsrc"
+	"github.com/peter-trerotola/monitaurus/internal/source/filesrc"
+	"github.com/peter-trerotola/monitaurus/internal/source/ghsrc"
+	"github.com/peter-trerotola/monitaurus/internal/source/grpcsrc"
+	"github.com/peter-trerotola/monitaurus/internal/source/httpsrc"
+	"github.com/peter-trerotola/monitaurus/internal/source/slacksrc"
+	"github.com/peter-trerotola/monitaurus/internal/source/ssesrc"
+	"github.com/peter-trerotola/monitaurus/internal/source/wssrc"
 )
 
 // defaultInterval is the poll cadence used when a polling source is given no

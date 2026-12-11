@@ -2,7 +2,7 @@
 
 ## URL
 
-`https://github.com/petertrerotola/monitaurus`
+`https://github.com/peter-trerotola/monitaurus`
 
 ## Title
 

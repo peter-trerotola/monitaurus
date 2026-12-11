@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/petertrerotola/monitaurus/internal/event"
-	"github.com/petertrerotola/monitaurus/internal/secret"
+	"github.com/peter-trerotola/monitaurus/internal/event"
+	"github.com/peter-trerotola/monitaurus/internal/secret"
 	"github.com/zalando/go-keyring"
 )
 

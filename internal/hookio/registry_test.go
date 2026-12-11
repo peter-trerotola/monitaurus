@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/petertrerotola/monitaurus/internal/hookio"
+	"github.com/peter-trerotola/monitaurus/internal/hookio"
 )
 
 func TestRegistryRoundTrip(t *testing.T) {

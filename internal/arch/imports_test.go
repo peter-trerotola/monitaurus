@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-const module = "github.com/petertrerotola/monitaurus"
+const module = "github.com/peter-trerotola/monitaurus"
 
 // moduleRoot walks up from the test's directory to the directory holding
 // go.mod.

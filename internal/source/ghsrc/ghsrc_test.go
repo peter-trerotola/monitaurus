@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/petertrerotola/monitaurus/internal/source"
-	"github.com/petertrerotola/monitaurus/internal/source/ghsrc"
-	"github.com/petertrerotola/monitaurus/internal/testkit"
+	"github.com/peter-trerotola/monitaurus/internal/source"
+	"github.com/peter-trerotola/monitaurus/internal/source/ghsrc"
+	"github.com/peter-trerotola/monitaurus/internal/testkit"
 )
 
 const interval = time.Second

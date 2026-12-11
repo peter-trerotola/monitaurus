@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/petertrerotola/monitaurus/internal/hookio"
+	"github.com/peter-trerotola/monitaurus/internal/hookio"
 )
 
 // now is a fixed instant, so a deadline in a table is unambiguous.

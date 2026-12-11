@@ -6,7 +6,7 @@ import (
 
 	"github.com/spf13/pflag"
 
-	"github.com/petertrerotola/monitaurus/internal/config"
+	"github.com/peter-trerotola/monitaurus/internal/config"
 )
 
 // runFlags is the flag surface shared by `wait` and `watch`: everything that

@@ -5,6 +5,6 @@
   "author": {
     "name": "monitaurus"
   },
-  "homepage": "https://github.com/petertrerotola/monitaurus",
+  "homepage": "https://github.com/peter-trerotola/monitaurus",
   "keywords": ["wait", "polling", "ci", "deploy", "hooks"]
 }

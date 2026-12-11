@@ -10,7 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/petertrerotola/monitaurus/internal/hookio"
+	"github.com/peter-trerotola/monitaurus/internal/hookio"
 )
 
 // runHook drives the command tree with stdin wired up, and reports stdout,

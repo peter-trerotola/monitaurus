@@ -564,7 +564,7 @@ them through `env:` and reference them by name — never inline them into the
 
 ```yaml
 - name: Install monitaurus
-  run: go install github.com/petertrerotola/monitaurus/cmd/monitaurus@latest
+  run: go install github.com/peter-trerotola/monitaurus/cmd/monitaurus@latest
 
 - name: Wait for the deploy to go live
   env:

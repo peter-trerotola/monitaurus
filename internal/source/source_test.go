@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/petertrerotola/monitaurus/internal/source"
+	"github.com/peter-trerotola/monitaurus/internal/source"
 )
 
 func TestFatalErrorWrapsAndUnwraps(t *testing.T) {

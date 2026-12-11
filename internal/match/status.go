@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/petertrerotola/monitaurus/internal/source"
+	"github.com/peter-trerotola/monitaurus/internal/source"
 )
 
 // Meta keys and extracted field names used by the status matcher.

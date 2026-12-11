@@ -31,7 +31,7 @@ func TestMain(m *testing.M) {
 	if runtime.GOOS == "windows" {
 		binPath += ".exe"
 	}
-	build := exec.Command("go", "build", "-o", binPath, "github.com/petertrerotola/monitaurus/cmd/monitaurus")
+	build := exec.Command("go", "build", "-o", binPath, "github.com/peter-trerotola/monitaurus/cmd/monitaurus")
 	build.Stderr = os.Stderr
 	if err := build.Run(); err != nil {
 		fmt.Fprintln(os.Stderr, "build:", err)

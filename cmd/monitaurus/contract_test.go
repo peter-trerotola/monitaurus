@@ -15,11 +15,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/petertrerotola/monitaurus/internal/config"
-	"github.com/petertrerotola/monitaurus/internal/secret"
-	"github.com/petertrerotola/monitaurus/internal/source"
-	"github.com/petertrerotola/monitaurus/internal/source/ghsrc"
-	"github.com/petertrerotola/monitaurus/internal/source/grpcsrc"
+	"github.com/peter-trerotola/monitaurus/internal/config"
+	"github.com/peter-trerotola/monitaurus/internal/secret"
+	"github.com/peter-trerotola/monitaurus/internal/source"
+	"github.com/peter-trerotola/monitaurus/internal/source/ghsrc"
+	"github.com/peter-trerotola/monitaurus/internal/source/grpcsrc"
 )
 
 // binPath is the real monitaurus binary, built once for the whole package.

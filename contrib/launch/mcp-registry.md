@@ -45,18 +45,18 @@ observations can answer.
 ## 1. Official registry (modelcontextprotocol/registry) — `server.json` draft
 
 Submit per the registry's current publishing flow (`mcp-publisher` CLI with
-GitHub-based namespace authentication for the `io.github.petertrerotola/*`
+GitHub-based namespace authentication for the `io.github.peter-trerotola/*`
 namespace). Re-check the live schema URL before publishing; the `$schema`
 pinned below is the shape this draft was written against.
 
 ```json
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-09-29/server.schema.json",
-  "name": "io.github.petertrerotola/monitaurus",
+  "name": "io.github.peter-trerotola/monitaurus",
   "description": "Wait for external events instead of polling them: start a watch on an HTTP endpoint, file, command, SSE stream or Slack channel and collect its result as a tool call.",
   "version": "1.0.0",
   "repository": {
-    "url": "https://github.com/petertrerotola/monitaurus",
+    "url": "https://github.com/peter-trerotola/monitaurus",
     "source": "github"
   },
   "websiteUrl": "https://monitaurus.dev",
@@ -64,7 +64,7 @@ pinned below is the shape this draft was written against.
     {
       "registryType": "oci",
       "registryBaseUrl": "https://ghcr.io",
-      "identifier": "ghcr.io/petertrerotola/monitaurus",
+      "identifier": "ghcr.io/peter-trerotola/monitaurus",
       "version": "1.0.0",
       "transport": {
         "type": "stdio"
@@ -85,7 +85,7 @@ pinned below is the shape this draft was written against.
 Notes on this draft, to settle before publishing:
 
 - The registry wants an installable artifact. Go source installs
-  (`go install github.com/petertrerotola/monitaurus/cmd/monitaurus@latest`) are
+  (`go install github.com/peter-trerotola/monitaurus/cmd/monitaurus@latest`) are
   not one of its package registry types, so the OCI image published to ghcr is
   the right anchor — **this makes "enable ghcr and push the image" a hard
   prerequisite** (see domain-and-remote.md).
@@ -151,7 +151,7 @@ every watch the session started.
 **Install / run:**
 
 ```sh
-go install github.com/petertrerotola/monitaurus/cmd/monitaurus@latest
+go install github.com/peter-trerotola/monitaurus/cmd/monitaurus@latest
 monitaurus serve
 ```
 

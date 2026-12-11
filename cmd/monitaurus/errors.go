@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/petertrerotola/monitaurus/internal/engine"
+	"github.com/peter-trerotola/monitaurus/internal/engine"
 )
 
 // Exit codes the CLI returns, re-exported from the engine so that the contract

@@ -88,7 +88,7 @@ nfpms:
       - monitaurus
     package_name: monitaurus
     vendor: Peter Trerotola
-    homepage: https://github.com/petertrerotola/monitaurus
+    homepage: https://github.com/peter-trerotola/monitaurus
     maintainer: Peter Trerotola <peter.trerotola@gmail.com>
     description: |-
       monitaurus is a single-binary Go CLI that lets AI agents wait for
@@ -110,7 +110,7 @@ brews:
     ids:
       - default
     repository:
-      owner: petertrerotola
+      owner: peter-trerotola
       name: homebrew-monitaurus
       branch: main
       token: "{{ .Env.GITHUB_TOKEN }}"
@@ -119,7 +119,7 @@ brews:
       email: peter.trerotola@gmail.com
     commit_msg_template: "chore(brew): monitaurus {{ .Tag }}"
     directory: Formula
-    homepage: https://github.com/petertrerotola/monitaurus
+    homepage: https://github.com/peter-trerotola/monitaurus
     description: Wait for external events without burning agent tokens
     license: MIT
     # The tap repository has to exist before a release can push to it.
@@ -132,7 +132,7 @@ scoops:
     ids:
       - default
     repository:
-      owner: petertrerotola
+      owner: peter-trerotola
       name: scoop-monitaurus
       branch: main
       token: "{{ .Env.GITHUB_TOKEN }}"
@@ -140,7 +140,7 @@ scoops:
       name: monitaurus-bot
       email: peter.trerotola@gmail.com
     commit_msg_template: "chore(scoop): monitaurus {{ .Tag }}"
-    homepage: https://github.com/petertrerotola/monitaurus
+    homepage: https://github.com/peter-trerotola/monitaurus
     description: Wait for external events without burning agent tokens
     license: MIT
     skip_upload: auto
@@ -154,8 +154,8 @@ dockers:
     dockerfile: Dockerfile
     use: buildx
     image_templates:
-      - "ghcr.io/petertrerotola/monitaurus:{{ .Version }}-amd64"
-      - "ghcr.io/petertrerotola/monitaurus:latest-amd64"
+      - "ghcr.io/peter-trerotola/monitaurus:{{ .Version }}-amd64"
+      - "ghcr.io/peter-trerotola/monitaurus:latest-amd64"
     build_flag_templates:
       - "--platform=linux/amd64"
       - "--pull"
@@ -164,7 +164,7 @@ dockers:
       - "--label=org.opencontainers.image.version={{ .Version }}"
       - "--label=org.opencontainers.image.revision={{ .FullCommit }}"
       - "--label=org.opencontainers.image.created={{ .Date }}"
-      - "--label=org.opencontainers.image.source=https://github.com/petertrerotola/monitaurus"
+      - "--label=org.opencontainers.image.source=https://github.com/peter-trerotola/monitaurus"
       - "--label=org.opencontainers.image.licenses=MIT"
   - id: monitaurus-arm64
     ids:
@@ -174,8 +174,8 @@ dockers:
     dockerfile: Dockerfile
     use: buildx
     image_templates:
-      - "ghcr.io/petertrerotola/monitaurus:{{ .Version }}-arm64"
-      - "ghcr.io/petertrerotola/monitaurus:latest-arm64"
+      - "ghcr.io/peter-trerotola/monitaurus:{{ .Version }}-arm64"
+      - "ghcr.io/peter-trerotola/monitaurus:latest-arm64"
     build_flag_templates:
       - "--platform=linux/arm64"
       - "--pull"
@@ -184,28 +184,28 @@ dockers:
       - "--label=org.opencontainers.image.version={{ .Version }}"
       - "--label=org.opencontainers.image.revision={{ .FullCommit }}"
       - "--label=org.opencontainers.image.created={{ .Date }}"
-      - "--label=org.opencontainers.image.source=https://github.com/petertrerotola/monitaurus"
+      - "--label=org.opencontainers.image.source=https://github.com/peter-trerotola/monitaurus"
       - "--label=org.opencontainers.image.licenses=MIT"
 
 docker_manifests:
-  - name_template: "ghcr.io/petertrerotola/monitaurus:{{ .Version }}"
+  - name_template: "ghcr.io/peter-trerotola/monitaurus:{{ .Version }}"
     image_templates:
-      - "ghcr.io/petertrerotola/monitaurus:{{ .Version }}-amd64"
-      - "ghcr.io/petertrerotola/monitaurus:{{ .Version }}-arm64"
-  - name_template: "ghcr.io/petertrerotola/monitaurus:latest"
+      - "ghcr.io/peter-trerotola/monitaurus:{{ .Version }}-amd64"
+      - "ghcr.io/peter-trerotola/monitaurus:{{ .Version }}-arm64"
+  - name_template: "ghcr.io/peter-trerotola/monitaurus:latest"
     image_templates:
-      - "ghcr.io/petertrerotola/monitaurus:latest-amd64"
-      - "ghcr.io/petertrerotola/monitaurus:latest-arm64"
+      - "ghcr.io/peter-trerotola/monitaurus:latest-amd64"
+      - "ghcr.io/peter-trerotola/monitaurus:latest-arm64"
 
 release:
   github:
-    owner: petertrerotola
+    owner: peter-trerotola
     name: monitaurus
   draft: false
   prerelease: auto
   footer: |
     ---
 
-    Install with Homebrew (`brew install petertrerotola/monitaurus/monitaurus`),
+    Install with Homebrew (`brew install peter-trerotola/monitaurus/monitaurus`),
     Scoop (`scoop install monitaurus`), the `.deb`/`.rpm` packages above, or
-    `docker run --rm ghcr.io/petertrerotola/monitaurus:{{ .Version }} version`.
+    `docker run --rm ghcr.io/peter-trerotola/monitaurus:{{ .Version }} version`.
