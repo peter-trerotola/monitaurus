@@ -1,0 +1,114 @@
+---
+---
+
+/* Dark mode for the monitaurus docs site.
+ *
+ * GitHub Pages builds with minima 2.5.1, which predates minima's skin
+ * support, so the `minima.skin: dark` setting in _config.yml is inert
+ * there. This stylesheet imports the theme and repaints it with the
+ * GitHub-dark palette instead. */
+
+@import "minima";
+
+:root {
+  color-scheme: dark;
+}
+
+body {
+  background-color: #0d1117;
+  color: #c9d1d9;
+}
+
+.site-header {
+  background-color: #010409;
+  border-top: 5px solid #30363d;
+  border-bottom: 1px solid #21262d;
+}
+
+.site-title,
+.site-title:visited,
+.site-nav .page-link {
+  color: #c9d1d9;
+}
+
+.site-nav {
+  background-color: #0d1117;
+  border-color: #30363d;
+}
+
+.site-nav .menu-icon > svg {
+  fill: #c9d1d9;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  color: #e6edf3;
+}
+
+a, a:visited {
+  color: #58a6ff;
+}
+
+a:hover {
+  color: #79c0ff;
+}
+
+blockquote {
+  color: #8b949e;
+  border-left-color: #30363d;
+}
+
+pre, code {
+  background-color: #161b22;
+  border-color: #30363d;
+  color: #c9d1d9;
+}
+
+.highlight {
+  background: #161b22;
+
+  .c, .cm, .c1, .cs { color: #8b949e; }       /* comments */
+  .k, .kd, .kn, .kt { color: #ff7b72; }       /* keywords */
+  .s, .s1, .s2, .sb { color: #a5d6ff; }       /* strings */
+  .m, .mi, .mf { color: #79c0ff; }            /* numbers */
+  .na, .nf, .nx { color: #d2a8ff; }           /* names */
+  .nb, .bp { color: #ffa657; }                /* builtins */
+  .err { color: #c9d1d9; background: none; }
+}
+
+table {
+  color: #c9d1d9;
+  border-color: #30363d;
+
+  th {
+    background-color: #161b22;
+    border-color: #30363d;
+    color: #e6edf3;
+  }
+
+  td {
+    border-color: #30363d;
+  }
+
+  tr:nth-child(even) {
+    background-color: #0d1117;
+  }
+
+  tr:nth-child(odd) {
+    background-color: #11151c;
+  }
+}
+
+hr {
+  border-color: #21262d;
+}
+
+.site-footer {
+  background-color: #010409;
+  border-top: 1px solid #21262d;
+  color: #8b949e;
+}
+
+.footer-col-wrapper,
+.site-footer a {
+  color: #8b949e;
+}

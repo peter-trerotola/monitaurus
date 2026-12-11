@@ -1,0 +1,23 @@
+# Auto-merge dependabot PRs once every required check passes.
+#
+# gh pr merge --auto only arms GitHub's native auto-merge; branch
+# protection's required status checks still gate the actual merge, so a
+# red check means no merge. Squash keeps main linear and conventional.
+name: Dependabot automerge
+
+on: pull_request
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  automerge:
+    if: github.actor == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Enable auto-merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: gh pr merge --auto --squash "$PR_URL"
