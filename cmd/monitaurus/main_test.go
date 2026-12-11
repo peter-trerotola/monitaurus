@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/spf13/cobra"
+
 	"github.com/petertrerotola/monitaurus/internal/engine"
 )
 
@@ -49,10 +51,10 @@ func TestVersionFallsBackToDev(t *testing.T) {
 	}
 }
 
-// TestStubsExitTwo walks every unimplemented subcommand. The exit code matters
-// to callers now, even though the behaviour lands later.
+// TestStubsExitTwo walks every subcommand a later wave still owns. The exit
+// code matters to callers now, even though the behaviour lands later.
 func TestStubsExitTwo(t *testing.T) {
-	for _, name := range []string{"wait", "watch", "check", "sources", "hook", "serve"} {
+	for _, name := range []string{"hook", "serve"} {
 		t.Run(name, func(t *testing.T) {
 			_, err := execute(t, name)
 			if err == nil {
@@ -117,14 +119,51 @@ func TestEveryDeclaredSubcommandExists(t *testing.T) {
 }
 
 func TestWaitFlagsAreFrozen(t *testing.T) {
-	// The flag surface is part of wave 0's contract: scripts may be written
-	// against it before the implementation lands.
-	flags := newWaitCmd().Flags()
-	for _, name := range []string{
-		"timeout", "mode", "count", "ack", "run-id", "resumable", "keepalive",
-	} {
-		if flags.Lookup(name) == nil {
-			t.Errorf("wait is missing the --%s flag", name)
+	// The flag surface is part of the contract: scripts may be written
+	// against it, so the shared flags live on wait and watch alike and the
+	// source-specific ones live on the source subcommand.
+	for _, cmd := range []*cobra.Command{newWaitCmd(), newWatchCmd()} {
+		// LocalFlags is the set that includes the command's own
+		// persistent flags, which is where the shared surface lives.
+		flags := cmd.LocalFlags()
+		for _, name := range []string{
+			"config", "timeout", "interval", "debounce", "keepalive", "max-payload",
+			"count", "ack", "run-id", "resumable", "any", "all",
+			"regex", "jq", "css", "jsonpath", "glob", "status", "negate", "extract",
+		} {
+			if flags.Lookup(name) == nil {
+				t.Errorf("%s is missing the --%s flag", cmd.Name(), name)
+			}
+		}
+	}
+}
+
+func TestSourceSubcommandFlagsAreFrozen(t *testing.T) {
+	want := map[string][]string{
+		"file": {"path", "mode", "poll"},
+		"exec": {"cmd", "env-pass"},
+		"http": {"url", "method", "header", "token"},
+		"sse":  {"url", "header", "token"},
+	}
+	for _, parent := range []*cobra.Command{newWaitCmd(), newWatchCmd()} {
+		for _, sub := range parent.Commands() {
+			names, declared := want[sub.Name()]
+			if !declared {
+				t.Errorf("%s has an undeclared source subcommand %q", parent.Name(), sub.Name())
+				continue
+			}
+			for _, n := range names {
+				if sub.Flags().Lookup(n) == nil {
+					t.Errorf("%s %s is missing the --%s flag", parent.Name(), sub.Name(), n)
+				}
+			}
+			// Shared flags must be reachable from the subcommand too.
+			if sub.InheritedFlags().Lookup("timeout") == nil {
+				t.Errorf("%s %s cannot see the shared --timeout flag", parent.Name(), sub.Name())
+			}
+		}
+		if len(parent.Commands()) != len(want) {
+			t.Errorf("%s has %d source subcommands, want %d", parent.Name(), len(parent.Commands()), len(want))
 		}
 	}
 }

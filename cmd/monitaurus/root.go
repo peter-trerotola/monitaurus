@@ -39,6 +39,12 @@ func newRootCmd() *cobra.Command {
 		},
 	}
 
+	// A malformed flag is a usage problem, not a runtime one. Children
+	// inherit this func, so it covers the whole tree.
+	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
+		return &exitError{code: exitUsage, err: err}
+	})
+
 	root.PersistentFlags().Bool("json", true, "emit NDJSON events on stdout")
 	root.PersistentFlags().Bool("quiet", false, "suppress diagnostic output on stderr")
 

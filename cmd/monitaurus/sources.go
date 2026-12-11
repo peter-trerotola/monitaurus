@@ -1,0 +1,271 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
+
+	"github.com/petertrerotola/monitaurus/internal/config"
+	"github.com/petertrerotola/monitaurus/internal/source"
+	"github.com/petertrerotola/monitaurus/internal/source/execsrc"
+	"github.com/petertrerotola/monitaurus/internal/source/filesrc"
+	"github.com/petertrerotola/monitaurus/internal/source/httpsrc"
+	"github.com/petertrerotola/monitaurus/internal/source/ssesrc"
+)
+
+// defaultInterval is the poll cadence used when a polling source is given no
+// interval. Sources that poll refuse a zero interval, and "wait for this
+// endpoint once a second" is the obvious thing someone means.
+const defaultInterval = time.Second
+
+// sourceOpts carries the source-specific flag values for one invocation. One
+// struct holds every source's flags because exactly one source subcommand
+// runs per process, which keeps the registry entries to a single field each.
+type sourceOpts struct {
+	// file
+	path      string
+	mode      string
+	poll      bool
+	fromStart bool
+
+	// exec
+	cmd     string
+	envPass []string
+
+	// http, sse
+	url     string
+	method  string
+	send    string
+	token   string
+	headers []string
+}
+
+// sourceDef registers one compiled-in source: its subcommand surface and the
+// function that turns a validated condition into a running source.
+//
+// Adding a source is one entry in [sourceDefs]; nothing else in the CLI knows
+// the set of sources, so a later wave plugs its source in here alone.
+type sourceDef struct {
+	// name is the subcommand name, matching the config file's source kind.
+	name string
+	// short is the subcommand's one-line help.
+	short string
+	// argDoc documents the optional positional argument, which is an
+	// alternative spelling of the source's principal flag.
+	argDoc string
+	// target returns the source's principal argument from the flags.
+	target func(*sourceOpts) string
+	// flags registers the source's own flags.
+	flags func(*pflag.FlagSet, *sourceOpts)
+	// build constructs the source from a validated condition.
+	build func(*buildCtx, config.Condition) (source.Source, error)
+}
+
+// sourceDefs is the registry of compiled-in sources, in display order.
+var sourceDefs = []*sourceDef{fileSourceDef, execSourceDef, httpSourceDef, sseSourceDef}
+
+func lookupSource(name string) (*sourceDef, bool) {
+	for _, d := range sourceDefs {
+		if d.name == name {
+			return d, true
+		}
+	}
+	return nil, false
+}
+
+// interval picks the poll cadence for a condition, falling back to
+// [defaultInterval] so that a source which refuses zero still runs.
+func interval(c config.Condition) time.Duration {
+	if d := c.Interval.Duration(); d > 0 {
+		return d
+	}
+	return defaultInterval
+}
+
+var fileSourceDef = &sourceDef{
+	name:   "file",
+	short:  "Watch a file, a directory or a glob for new content",
+	argDoc: "[<path>]",
+	target: func(o *sourceOpts) string { return o.path },
+	flags: func(f *pflag.FlagSet, o *sourceOpts) {
+		f.StringVar(&o.path, "path", "", "file, directory or doublestar glob to watch")
+		f.StringVar(&o.mode, "mode", string(filesrc.ModeLines), `report new "lines" or whole-file "content"`)
+		f.BoolVar(&o.poll, "poll", false, "stat instead of using filesystem notifications")
+		f.BoolVar(&o.fromStart, "from-start", false, "read an existing file from byte zero instead of its end")
+	},
+	build: func(bc *buildCtx, c config.Condition) (source.Source, error) {
+		mode := filesrc.Mode(bc.opts.mode)
+		if mode == "" {
+			mode = filesrc.ModeLines
+		}
+		return filesrc.New(filesrc.Config{
+			Path:         c.Path,
+			Mode:         mode,
+			Poll:         bc.opts.poll,
+			PollInterval: c.Interval.Duration(),
+			FromStart:    bc.opts.fromStart,
+		})
+	},
+}
+
+var execSourceDef = &sourceDef{
+	name:   "exec",
+	short:  "Run a command on an interval and observe its output",
+	argDoc: "[<command>]",
+	target: func(o *sourceOpts) string { return o.cmd },
+	flags: func(f *pflag.FlagSet, o *sourceOpts) {
+		f.StringVar(&o.cmd, "cmd", "", "command line to run on each tick")
+		f.StringSliceVar(&o.envPass, "env-pass", nil, "parent environment variables to forward to the child (repeatable)")
+	},
+	build: func(bc *buildCtx, c config.Condition) (source.Source, error) {
+		cfg := execsrc.Config{
+			Interval: interval(c),
+			EnvPass:  bc.opts.envPass,
+		}
+		switch len(c.Cmd) {
+		case 0:
+			return nil, fmt.Errorf("exec source needs a command")
+		case 1:
+			cfg.Cmd = c.Cmd[0]
+		default:
+			cfg.Argv = c.Cmd
+		}
+		return execsrc.New(cfg)
+	},
+}
+
+var httpSourceDef = &sourceDef{
+	name:   "http",
+	short:  "Poll an HTTP endpoint and observe each response",
+	argDoc: "[<url>]",
+	target: func(o *sourceOpts) string { return o.url },
+	flags: func(f *pflag.FlagSet, o *sourceOpts) {
+		f.StringVar(&o.url, "url", "", "endpoint to poll")
+		f.StringVar(&o.method, "method", "", "HTTP method (default GET)")
+		f.StringArrayVar(&o.headers, "header", nil, "request header as \"Name: value\" (repeatable)")
+		f.StringVar(&o.token, "token", "", "credential reference, such as env:GITHUB_TOKEN")
+		f.StringVar(&o.send, "send", "", "request body")
+	},
+	build: func(bc *buildCtx, c config.Condition) (source.Source, error) {
+		headers, token, err := bc.resolveAuth(c)
+		if err != nil {
+			return nil, err
+		}
+		cfg := httpsrc.Config{
+			URL:        c.URL,
+			Method:     c.Method,
+			Headers:    headers,
+			TokenValue: token.value,
+			Body:       c.Send,
+			Interval:   interval(c),
+		}
+		if token.reresolve != nil {
+			cfg.Reresolve = token.reresolve
+		}
+		return httpsrc.New(cfg)
+	},
+}
+
+var sseSourceDef = &sourceDef{
+	name:   "sse",
+	short:  "Stream a server-sent-events endpoint",
+	argDoc: "[<url>]",
+	target: func(o *sourceOpts) string { return o.url },
+	flags: func(f *pflag.FlagSet, o *sourceOpts) {
+		f.StringVar(&o.url, "url", "", "event-stream endpoint to connect to")
+		f.StringArrayVar(&o.headers, "header", nil, "request header as \"Name: value\" (repeatable)")
+		f.StringVar(&o.token, "token", "", "credential reference, such as env:API_TOKEN")
+	},
+	build: func(bc *buildCtx, c config.Condition) (source.Source, error) {
+		headers, token, err := bc.resolveAuth(c)
+		if err != nil {
+			return nil, err
+		}
+		return ssesrc.New(ssesrc.Config{
+			URL:        c.URL,
+			Headers:    headers,
+			TokenValue: token.value,
+		})
+	},
+}
+
+// --- the sources command ---------------------------------------------------
+
+// flagDoc describes one flag in the `sources` output.
+type flagDoc struct {
+	Name    string `json:"name"`
+	Usage   string `json:"usage"`
+	Default string `json:"default,omitempty"`
+}
+
+// sourceDoc is one entry of the `sources` output.
+type sourceDoc struct {
+	Name  string    `json:"name"`
+	Short string    `json:"short"`
+	Arg   string    `json:"arg,omitempty"`
+	Flags []flagDoc `json:"flags"`
+}
+
+// flagDocs walks a flag set into documentation entries, sorted by name, so
+// that `sources` has exactly one source of truth: the flags themselves.
+func flagDocs(fs *pflag.FlagSet) []flagDoc {
+	docs := []flagDoc{}
+	fs.VisitAll(func(f *pflag.Flag) {
+		d := flagDoc{Name: f.Name, Usage: f.Usage}
+		if f.DefValue != "" && f.DefValue != "false" && f.DefValue != "[]" {
+			d.Default = f.DefValue
+		}
+		docs = append(docs, d)
+	})
+	sort.Slice(docs, func(i, j int) bool { return docs[i].Name < docs[j].Name })
+	return docs
+}
+
+func sourceDocs() []sourceDoc {
+	out := make([]sourceDoc, 0, len(sourceDefs))
+	for _, d := range sourceDefs {
+		fs := pflag.NewFlagSet(d.name, pflag.ContinueOnError)
+		d.flags(fs, &sourceOpts{})
+		out = append(out, sourceDoc{
+			Name:  d.name,
+			Short: d.short,
+			Arg:   strings.Trim(d.argDoc, "[]"),
+			Flags: flagDocs(fs),
+		})
+	}
+	return out
+}
+
+// sharedFlagDocs documents the flags every source subcommand accepts.
+func sharedFlagDocs() []flagDoc {
+	fs := pflag.NewFlagSet("shared", pflag.ContinueOnError)
+	registerRunFlags(fs, &runFlags{})
+	return flagDocs(fs)
+}
+
+func newSourcesCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "sources",
+		Short: "List the compiled-in sources and their flags as JSON",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			doc := struct {
+				Sources     []sourceDoc `json:"sources"`
+				SharedFlags []flagDoc   `json:"shared_flags"`
+				Matchers    []string    `json:"matchers"`
+			}{
+				Sources:     sourceDocs(),
+				SharedFlags: sharedFlagDocs(),
+				Matchers:    append(append([]string{}, config.Matchers...), "status"),
+			}
+			enc := json.NewEncoder(cmd.OutOrStdout())
+			enc.SetIndent("", "  ")
+			return enc.Encode(doc)
+		},
+	}
+}

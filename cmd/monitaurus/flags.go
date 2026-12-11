@@ -1,0 +1,184 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/spf13/pflag"
+
+	"github.com/petertrerotola/monitaurus/internal/config"
+)
+
+// runFlags is the flag surface shared by `wait` and `watch`: everything that
+// is not specific to one source. Durations are kept as the strings the user
+// typed so that [config.FlagConfig] parses them and reports a bad value
+// against the flag that carried it, rather than pflag rejecting it with a
+// message that does not mention monitaurus at all.
+type runFlags struct {
+	configPath string
+
+	name       string
+	timeout    string
+	intervalIn string
+	debounce   string
+	keepalive  string
+	maxPayload int64
+
+	count     int
+	ack       int
+	runID     string
+	resumable bool
+
+	any bool
+	all bool
+
+	regex    string
+	jq       string
+	css      string
+	jsonpath string
+	glob     string
+	status   string
+	negate   bool
+	extract  []string
+}
+
+func registerRunFlags(f *pflag.FlagSet, rf *runFlags) {
+	f.StringVarP(&rf.configPath, "config", "c", "", "read conditions from a YAML or JSON configuration file")
+	f.StringVar(&rf.name, "name", "", `name the condition in emitted events (default "default")`)
+
+	f.StringVar(&rf.timeout, "timeout", "", "give up after this long (empty waits forever)")
+	f.StringVar(&rf.intervalIn, "interval", "", "poll cadence for sources that poll")
+	f.StringVar(&rf.debounce, "debounce", "", "hold a match for this long before reporting it")
+	f.StringVar(&rf.keepalive, "keepalive", "", "emit a keepalive event on this cadence")
+	f.Int64Var(&rf.maxPayload, "max-payload", 0, "cap the bytes of payload carried on an event")
+
+	f.IntVar(&rf.count, "count", 0, "number of matches required before exiting")
+	f.IntVar(&rf.ack, "ack", 0, "acknowledge persisted events up to this sequence number")
+	f.StringVar(&rf.runID, "run-id", "", "resume the run with this id")
+	f.BoolVar(&rf.resumable, "resumable", false, "keep run state on timeout and exit 75")
+
+	f.BoolVar(&rf.any, "any", false, "finish as soon as one condition matches")
+	f.BoolVar(&rf.all, "all", false, "finish only once every condition has matched")
+
+	f.StringVar(&rf.regex, "regex", "", "match the body against a regular expression")
+	f.StringVar(&rf.jq, "jq", "", "match the body against a jq expression")
+	f.StringVar(&rf.css, "css", "", "match the body against a CSS selector")
+	f.StringVar(&rf.jsonpath, "jsonpath", "", "match the body against a JSONPath expression")
+	f.StringVar(&rf.glob, "glob", "", "match the observed target against a glob")
+	f.StringVar(&rf.status, "status", "", `match a status code, such as "2xx" or "200-204"`)
+	f.BoolVar(&rf.negate, "negate", false, "invert the matchers")
+	f.StringArrayVar(&rf.extract, "extract", nil, "attach an extracted field, as name=expr (repeatable)")
+}
+
+// mode resolves --any/--all into the mode string config and the engine use.
+// An empty result leaves whatever the document said in place.
+func (rf *runFlags) mode() (string, error) {
+	switch {
+	case rf.any && rf.all:
+		return "", fmt.Errorf("--any and --all are mutually exclusive")
+	case rf.any:
+		return "any", nil
+	case rf.all:
+		return "all", nil
+	}
+	return "", nil
+}
+
+// parseKV splits a repeatable "Name: value" flag into its halves. The value
+// may itself contain colons, which URLs in header values routinely do.
+func parseKV(flag, arg string) (string, string, error) {
+	k, v, ok := strings.Cut(arg, ":")
+	if !ok {
+		return "", "", fmt.Errorf("--%s %q: want \"name:value\"", flag, arg)
+	}
+	k, v = strings.TrimSpace(k), strings.TrimSpace(v)
+	if k == "" {
+		return "", "", fmt.Errorf("--%s %q: the name must not be empty", flag, arg)
+	}
+	return k, v, nil
+}
+
+func parseKVs(flag string, args []string) (map[string]string, error) {
+	if len(args) == 0 {
+		return nil, nil
+	}
+	out := make(map[string]string, len(args))
+	for _, a := range args {
+		k, v, err := parseKV(flag, a)
+		if err != nil {
+			return nil, err
+		}
+		out[k] = v
+	}
+	return out, nil
+}
+
+// parseExtracts turns the repeatable --extract flag into the name=expr map a
+// condition carries. It reuses the matcher package's parser so that the flag
+// and the config file agree on what a name may be.
+func parseExtracts(args []string) (map[string]string, error) {
+	if len(args) == 0 {
+		return nil, nil
+	}
+	out := make(map[string]string, len(args))
+	for _, a := range args {
+		name, expr, ok := strings.Cut(a, "=")
+		name = strings.TrimSpace(name)
+		if !ok || name == "" || strings.TrimSpace(expr) == "" {
+			return nil, fmt.Errorf("--extract %q: want \"name=expression\"", a)
+		}
+		out[name] = expr
+	}
+	return out, nil
+}
+
+// flagInput assembles the flag-shaped description of the single condition a
+// source subcommand invocation describes. The positional argument is an
+// alternative spelling of the source's principal flag; the flag wins when
+// both are given, because an explicit flag is the less ambiguous of the two.
+func flagInput(rf *runFlags, d *sourceDef, so *sourceOpts, args []string) (config.FlagInput, error) {
+	target := d.target(so)
+	if target == "" && len(args) == 1 {
+		target = args[0]
+	}
+	if len(args) > 1 {
+		return config.FlagInput{}, fmt.Errorf("%s accepts at most one positional argument", d.name)
+	}
+
+	headers, err := parseKVs("header", so.headers)
+	if err != nil {
+		return config.FlagInput{}, err
+	}
+	extract, err := parseExtracts(rf.extract)
+	if err != nil {
+		return config.FlagInput{}, err
+	}
+	mode, err := rf.mode()
+	if err != nil {
+		return config.FlagInput{}, err
+	}
+
+	return config.FlagInput{
+		Name:       rf.name,
+		Source:     d.name,
+		Target:     target,
+		Method:     so.method,
+		Headers:    headers,
+		Send:       so.send,
+		Token:      so.token,
+		Regex:      rf.regex,
+		JQ:         rf.jq,
+		CSS:        rf.css,
+		JSONPath:   rf.jsonpath,
+		Glob:       rf.glob,
+		Status:     rf.status,
+		Negate:     rf.negate,
+		Extract:    extract,
+		Interval:   rf.intervalIn,
+		Timeout:    rf.timeout,
+		Debounce:   rf.debounce,
+		Keepalive:  rf.keepalive,
+		Mode:       mode,
+		MaxPayload: rf.maxPayload,
+	}, nil
+}
