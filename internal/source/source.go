@@ -1,0 +1,103 @@
+// Package source defines the frozen contract every monitaurus event source
+// implements: an [Observation] value, the [Source] interface that produces a
+// stream of them, and [FatalError] for signalling unrecoverable failures to the
+// engine.
+//
+// Sources are deliberately dumb. They observe the outside world and emit raw
+// observations; they never decide whether an observation satisfies a condition.
+// Matching lives in internal/match and orchestration lives in internal/engine,
+// neither of which a source may import.
+package source
+
+import (
+	"context"
+	"errors"
+	"time"
+)
+
+// Observation is a single raw datum a [Source] saw in the outside world.
+//
+// It is intentionally untyped at the payload level: Body holds the bytes as
+// observed (an HTTP response body, a websocket frame, a file's contents) and
+// matchers are responsible for interpreting them.
+type Observation struct {
+	// Source identifies the kind of source that produced this observation,
+	// such as "http" or "file".
+	Source string
+	// Target is the specific thing observed within that source, such as a
+	// URL, a file path, or a channel name.
+	Target string
+	// At is the time the observation was made, as reported by the source's
+	// clock.
+	At time.Time
+	// ID is an optional source-assigned identifier for this observation.
+	// When non-empty the engine dedupes on the (Source, ID) pair, so a
+	// source that can restate the same underlying item — a message id, an
+	// ETag, a commit SHA — should populate it.
+	ID string
+	// Body is the raw observed payload. It may be nil for sources whose
+	// signal is the event itself rather than its content.
+	Body []byte
+	// Meta carries source-specific annotations, such as HTTP status or
+	// response headers. It may be nil.
+	Meta map[string]string
+}
+
+// Source observes some part of the outside world and streams what it sees.
+type Source interface {
+	// Identity returns a stable, human-readable identifier for this source
+	// instance, such as "http:https://example.com/health". It is used in
+	// log lines, dedupe keys and backoff bookkeeping, so it must not change
+	// over the lifetime of the value.
+	Identity() string
+	// Run observes until ctx is cancelled, sending every observation on
+	// out. Run must return promptly once ctx is done, and must not close
+	// out — the engine owns that channel.
+	//
+	// A nil return (or a ctx error) means the source stopped cleanly. Any
+	// other error is treated as retryable and the engine will restart the
+	// source after a backoff delay, unless the error satisfies [IsFatal],
+	// in which case the run ends.
+	Run(ctx context.Context, out chan<- Observation) error
+}
+
+// FatalError marks a source failure as unrecoverable, so the engine stops
+// rather than retrying. Use it for conditions that no amount of waiting will
+// fix: rejected credentials, a malformed target, an endpoint that does not
+// exist.
+type FatalError struct {
+	// Err is the underlying cause.
+	Err error
+}
+
+// Fatal wraps err in a [FatalError]. It returns nil if err is nil, so it is
+// safe to use in a `return source.Fatal(err)` tail position.
+func Fatal(err error) error {
+	if err == nil {
+		return nil
+	}
+	return &FatalError{Err: err}
+}
+
+// Error implements the error interface.
+func (e *FatalError) Error() string {
+	if e == nil || e.Err == nil {
+		return "fatal source error"
+	}
+	return "fatal source error: " + e.Err.Error()
+}
+
+// Unwrap returns the underlying cause, so [errors.Is] and [errors.As] see
+// through the wrapper.
+func (e *FatalError) Unwrap() error {
+	if e == nil {
+		return nil
+	}
+	return e.Err
+}
+
+// IsFatal reports whether err is, or wraps, a [FatalError].
+func IsFatal(err error) bool {
+	var fe *FatalError
+	return errors.As(err, &fe)
+}

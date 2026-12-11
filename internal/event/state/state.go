@@ -1,0 +1,264 @@
+// Package state persists a monitaurus run's delivery state so that a run that
+// is killed mid-flight can resume without losing or duplicating events.
+//
+// The guarantee is at-least-once delivery with an acknowledgement cursor. For
+// every match event the store assigns a sequence number, appends the event to
+// the unacknowledged list and checkpoints to disk *before* the event is
+// printed. If the process dies between the checkpoint and the write to stdout,
+// the next run finds the event still unacknowledged and re-emits it with
+// replay set. The consumer collapses the duplicate by passing the highest
+// sequence number it has processed back as --ack N.
+package state
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+
+	"github.com/petertrerotola/monitaurus/internal/event"
+)
+
+// Version is the state-file schema version. It is written to every file so a
+// future release can migrate or reject old state rather than misreading it.
+const Version = 1
+
+// State is the on-disk record of a run's delivery progress.
+type State struct {
+	// Version is the state-file schema version, always [Version] on write.
+	Version int `json:"version"`
+	// RunID identifies the run this file belongs to.
+	RunID string `json:"run_id"`
+	// LastSeq is the highest sequence number assigned so far.
+	LastSeq int `json:"last_seq"`
+	// Acked is the highest sequence number the consumer has acknowledged.
+	Acked int `json:"acked"`
+	// Unacked holds events that were checkpointed but not yet
+	// acknowledged, oldest first. They are re-emitted on resume.
+	Unacked []event.Event `json:"unacked,omitempty"`
+	// Seen records dedupe keys for observations that carried an ID, so the
+	// same underlying item is never matched twice across a restart.
+	Seen []string `json:"seen,omitempty"`
+	// UpdatedAt is when the file was last checkpointed.
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// DefaultDir returns the directory monitaurus keeps run state in:
+// $XDG_STATE_HOME/monitaurus, falling back to ~/.local/state/monitaurus.
+func DefaultDir() (string, error) {
+	if base := os.Getenv("XDG_STATE_HOME"); base != "" {
+		return filepath.Join(base, "monitaurus"), nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("locate home directory: %w", err)
+	}
+	return filepath.Join(home, ".local", "state", "monitaurus"), nil
+}
+
+// Store is a run's state file plus the in-memory copy of its contents. It is
+// not safe for concurrent use; the engine owns a single store and serialises
+// access to it.
+type Store struct {
+	path  string
+	state State
+	seen  map[string]struct{}
+}
+
+// Open loads the state for runID from dir, creating the directory if needed.
+// A missing file is not an error: the returned store starts empty. If dir is
+// empty, [DefaultDir] is used.
+func Open(dir, runID string) (*Store, error) {
+	if runID == "" {
+		return nil, errors.New("state: run id must not be empty")
+	}
+	if strings.ContainsAny(runID, `/\`) || runID == "." || runID == ".." {
+		return nil, fmt.Errorf("state: invalid run id %q", runID)
+	}
+	if dir == "" {
+		d, err := DefaultDir()
+		if err != nil {
+			return nil, err
+		}
+		dir = d
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, fmt.Errorf("create state dir: %w", err)
+	}
+
+	s := &Store{
+		path:  filepath.Join(dir, runID+".json"),
+		state: State{Version: Version, RunID: runID},
+		seen:  map[string]struct{}{},
+	}
+
+	raw, err := os.ReadFile(s.path)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return s, nil
+	case err != nil:
+		return nil, fmt.Errorf("read state: %w", err)
+	}
+	var loaded State
+	if err := json.Unmarshal(raw, &loaded); err != nil {
+		return nil, fmt.Errorf("parse state %s: %w", s.path, err)
+	}
+	if loaded.Version > Version {
+		return nil, fmt.Errorf("state %s has version %d, newer than supported %d", s.path, loaded.Version, Version)
+	}
+	loaded.Version = Version
+	loaded.RunID = runID
+	s.state = loaded
+	for _, k := range loaded.Seen {
+		s.seen[k] = struct{}{}
+	}
+	return s, nil
+}
+
+// Path returns the state file's location.
+func (s *Store) Path() string { return s.path }
+
+// LastSeq returns the highest sequence number assigned so far.
+func (s *Store) LastSeq() int { return s.state.LastSeq }
+
+// Acked returns the highest acknowledged sequence number.
+func (s *Store) Acked() int { return s.state.Acked }
+
+// Ack records that the consumer has processed every event up to and including
+// seq, dropping those events from the unacknowledged list, and checkpoints.
+// Acknowledging a sequence number at or below the current cursor is a no-op.
+func (s *Store) Ack(seq int) error {
+	if seq <= s.state.Acked {
+		return nil
+	}
+	s.state.Acked = seq
+	if seq > s.state.LastSeq {
+		s.state.LastSeq = seq
+	}
+	kept := s.state.Unacked[:0]
+	for _, ev := range s.state.Unacked {
+		if ev.Seq > seq {
+			kept = append(kept, ev)
+		}
+	}
+	s.state.Unacked = kept
+	return s.checkpoint()
+}
+
+// Replay returns the unacknowledged events to re-emit before resuming, each
+// with Replay set to true. The returned slice is a copy.
+func (s *Store) Replay() []event.Event {
+	out := make([]event.Event, 0, len(s.state.Unacked))
+	for _, ev := range s.state.Unacked {
+		ev.Replay = true
+		out = append(out, ev)
+	}
+	return out
+}
+
+// Pending returns how many events are awaiting acknowledgement.
+func (s *Store) Pending() int { return len(s.state.Unacked) }
+
+// Checkpoint assigns ev the next sequence number, records it as
+// unacknowledged and durably writes the state file. It returns the event to
+// print. The caller must call Checkpoint before writing the event out, so that
+// a crash in between causes a replay rather than a silent loss.
+func (s *Store) Checkpoint(ev event.Event) (event.Event, error) {
+	s.state.LastSeq++
+	ev.Seq = s.state.LastSeq
+	ev.Replay = false
+	s.state.Unacked = append(s.state.Unacked, ev)
+	if err := s.checkpoint(); err != nil {
+		// Roll back the in-memory assignment so a retry is consistent.
+		s.state.LastSeq--
+		s.state.Unacked = s.state.Unacked[:len(s.state.Unacked)-1]
+		return event.Event{}, err
+	}
+	return ev, nil
+}
+
+// Seen reports whether an observation with this source and ID has already been
+// handled. An empty id is never considered seen, since sources that cannot
+// identify their observations opt out of dedupe.
+func (s *Store) Seen(sourceName, id string) bool {
+	if id == "" {
+		return false
+	}
+	_, ok := s.seen[dedupeKey(sourceName, id)]
+	return ok
+}
+
+// MarkSeen records an observation's dedupe key. It reports whether the key was
+// newly added; a false return means the observation is a duplicate and should
+// be dropped. An empty id is ignored and reports true.
+func (s *Store) MarkSeen(sourceName, id string) bool {
+	if id == "" {
+		return true
+	}
+	k := dedupeKey(sourceName, id)
+	if _, ok := s.seen[k]; ok {
+		return false
+	}
+	s.seen[k] = struct{}{}
+	s.state.Seen = append(s.state.Seen, k)
+	return true
+}
+
+// Remove deletes the state file. Call it when a run finishes in a state that
+// should not be resumed.
+func (s *Store) Remove() error {
+	if err := os.Remove(s.path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("remove state: %w", err)
+	}
+	return nil
+}
+
+func dedupeKey(sourceName, id string) string { return sourceName + "\x00" + id }
+
+// checkpoint writes the state file atomically: a temp file in the same
+// directory is written and fsynced, then renamed over the target, so a reader
+// never sees a partial file.
+func (s *Store) checkpoint() error {
+	s.state.Version = Version
+	s.state.UpdatedAt = time.Now().UTC()
+
+	raw, err := json.Marshal(s.state)
+	if err != nil {
+		return fmt.Errorf("marshal state: %w", err)
+	}
+	raw = append(raw, '\n')
+
+	dir := filepath.Dir(s.path)
+	tmp, err := os.CreateTemp(dir, filepath.Base(s.path)+".tmp*")
+	if err != nil {
+		return fmt.Errorf("create temp state: %w", err)
+	}
+	tmpName := tmp.Name()
+	defer func() { _ = os.Remove(tmpName) }()
+
+	if _, err := tmp.Write(raw); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("write temp state: %w", err)
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("sync temp state: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("close temp state: %w", err)
+	}
+	if runtime.GOOS == "windows" {
+		// Windows rename fails if the destination exists.
+		if err := os.Remove(s.path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("replace state: %w", err)
+		}
+	}
+	if err := os.Rename(tmpName, s.path); err != nil {
+		return fmt.Errorf("rename state: %w", err)
+	}
+	return nil
+}

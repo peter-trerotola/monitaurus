@@ -1,0 +1,16 @@
+# Binaries
+/monitaurus
+/dist/
+*.exe
+*.test
+
+# Coverage / profiling
+*.out
+*.prof
+coverage.*
+
+# Editor / OS noise
+.DS_Store
+.idea/
+.vscode/
+*.swp
