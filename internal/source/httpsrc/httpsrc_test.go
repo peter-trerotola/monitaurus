@@ -210,7 +210,17 @@ func TestNotModifiedEmitsNothingAndKeepsState(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	clk := testkit.NewClock(time.Time{})
-	s, err := httpsrc.New(httpsrc.Config{URL: srv.URL, Interval: time.Minute, Clock: clk})
+	// The per-try timeout rides on the same clock as the interval, so it
+	// has to outlast the step the loop below spins the clock by: an
+	// advance landing while a request is in flight would otherwise cancel
+	// it, turn the poll into a transport error, and stop Run — leaving the
+	// loop waiting for a request that will never be made.
+	s, err := httpsrc.New(httpsrc.Config{
+		URL:           srv.URL,
+		Interval:      time.Minute,
+		PerTryTimeout: time.Hour,
+		Clock:         clk,
+	})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}

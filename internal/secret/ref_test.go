@@ -204,13 +204,18 @@ func TestStoreCmdEmptyOutputIsNotFound(t *testing.T) {
 	}
 }
 
+// shellPath makes a path safe to paste into a shell command line: the `cmd:`
+// resolver runs through a POSIX shell, which eats the backslashes of a
+// Windows path as escapes.
+func shellPath(p string) string { return filepath.ToSlash(p) }
+
 func TestReresolvePicksUpRotation(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "rotating")
 	if err := os.WriteFile(path, []byte("v1"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	got, err := secret.NewStore(nil).Resolve("cmd:cat " + path)
+	got, err := secret.NewStore(nil).Resolve("cmd:cat " + shellPath(path))
 	if err != nil {
 		t.Fatalf("Resolve: %v", err)
 	}
@@ -385,7 +390,7 @@ func TestRegisterWithRedactorIncludesReresolvedValues(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := secret.NewStore(nil)
-	got, err := s.Resolve("cmd:cat " + path)
+	got, err := s.Resolve("cmd:cat " + shellPath(path))
 	if err != nil {
 		t.Fatalf("Resolve: %v", err)
 	}

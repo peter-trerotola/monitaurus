@@ -390,13 +390,21 @@ func TestExitThreeOnFatalSource(t *testing.T) {
 		// A multi-element cmd is argv, executed directly, so there is
 		// no shell to turn a missing binary into an ordinary non-zero
 		// exit the engine would retry.
+		//
+		// The path goes in single quotes: a Windows temp path is full
+		// of backslashes, and a double-quoted YAML scalar would read
+		// them as escapes ("\U" and friends) instead of as a path.
 		writeFile(t, cfg, "version: 1\n"+
 			"defaults:\n  timeout: 20s\n  interval: 100ms\n"+
-			"conditions:\n  boom:\n    source: exec\n    cmd: [\""+missing+"\", \"--go\"]\n    regex: anything\n")
+			"conditions:\n  boom:\n    source: exec\n    cmd: ['"+yamlSingleQuote(missing)+"', '--go']\n    regex: anything\n")
 
 		assertFatal(t, runCLI(t, "wait", "-c", cfg), "boom")
 	})
 }
+
+// yamlSingleQuote escapes a value for a single-quoted YAML scalar, where the
+// only special character is the quote itself.
+func yamlSingleQuote(v string) string { return strings.ReplaceAll(v, "'", "''") }
 
 // assertFatal checks one fatal-source outcome: exit 3, a done event naming
 // the condition, and an explanation on stderr.
