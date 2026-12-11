@@ -1,5 +1,16 @@
 # monitaurus
 
+**🦖 The dinosaur that eats everything and spits out only what you want.**
+monitaurus devours every event stream it can reach — http, files, commands,
+sse, websockets, grpc, slack, github — and emits only the events that match, as
+NDJSON.
+
+[![CI](https://github.com/peter-trerotola/monitaurus/actions/workflows/ci.yml/badge.svg)](https://github.com/peter-trerotola/monitaurus/actions/workflows/ci.yml)
+[![Go Report Card](https://goreportcard.com/badge/github.com/peter-trerotola/monitaurus)](https://goreportcard.com/report/github.com/peter-trerotola/monitaurus)
+[![Go Reference](https://pkg.go.dev/badge/github.com/peter-trerotola/monitaurus.svg)](https://pkg.go.dev/github.com/peter-trerotola/monitaurus)
+[![Release](https://img.shields.io/github/v/release/peter-trerotola/monitaurus?sort=semver)](https://github.com/peter-trerotola/monitaurus/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 Wait for external events without burning agent tokens.
 
 `monitaurus` is a single-binary Go CLI that blocks until something happens in
@@ -152,6 +163,19 @@ stream you can pipe straight into a parser.
 - [contrib/claude-code/README.md](contrib/claude-code/README.md) — the Claude
   Code plugin: one hook that refuses hand-rolled polling loops, one that will
   not let a turn end while a wait is outstanding.
+
+The documentation also reads as a site: <https://peter-trerotola.github.io/monitaurus/>.
+
+## Contributing
+
+Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) has
+the development setup (Go 1.25, `make ci`), the architecture rules a change has
+to respect — one owner per package, frozen contracts between them, and sources
+that stay policy-free — and the commit conventions the release notes are
+generated from. Participation is governed by the
+[Code of Conduct](CODE_OF_CONDUCT.md); vulnerabilities go through
+[SECURITY.md](SECURITY.md) rather than the issue tracker. Release history lives
+in [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 
