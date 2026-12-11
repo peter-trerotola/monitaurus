@@ -13,6 +13,15 @@ it exits.
 
 ## The pattern
 
+0. **Prove the filter before you wait — always.** An untested matcher is the
+   #1 real-world failure: the wait sits silent for the whole `--timeout`,
+   and you discover the filter was wrong only when it expires. Before any
+   `wait`, run the same matcher flags through `monitaurus match` against a
+   sample that SHOULD match (and, when cheap, one that shouldn't) and
+   require exit 0 before proceeding — see "Test your filter first" below.
+   Skip this only when the filter is trivially literal (a fixed string you
+   can see in a sample you already have).
+
 1. Optionally record the wait so the Stop hook keeps the turn alive:
 
    ```
@@ -44,9 +53,16 @@ it exits.
 
 ## Test your filter first
 
-A wrong `--jq` costs you the entire timeout before you find out. If you can
-get one sample of the payload, prove the filter against it in a second:
-`match` takes the same matcher flags as `wait` and answers immediately.
+**This is step 0, not a nicety.** A wrong `--jq` or `--regex` costs you the
+entire timeout before you find out — the wait doesn't error, it just never
+matches. Get one sample of the payload (run the probe command once, curl the
+endpoint once, take a line from the log) and prove the filter against it:
+`match` takes the same matcher flags as `wait` and answers immediately. A
+filter that has never printed `"matched":true` against a real sample does not
+go into a `wait`. When the matching case hasn't happened yet (e.g. waiting
+for `state=="done"` while it's `"running"`), prove the filter against a
+hand-constructed sample of the expected payload shape — and prove the
+current payload does NOT match, which catches inverted logic too.
 
 ```
 monitaurus match --jq '.state == "done"' --extract version=.version
