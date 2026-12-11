@@ -14,6 +14,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/petertrerotola/monitaurus/internal/config"
+	"github.com/petertrerotola/monitaurus/internal/secret"
 )
 
 // binPath is the real monitaurus binary, built once for the whole package.
@@ -855,10 +858,11 @@ func TestSourcesListsCompiledInSources(t *testing.T) {
 	}
 
 	wantFlags := map[string][]string{
-		"file": {"path", "mode", "poll"},
-		"exec": {"cmd", "env-pass"},
-		"http": {"url", "method", "header", "token"},
-		"sse":  {"url", "header", "token"},
+		"file":  {"path", "mode", "poll"},
+		"exec":  {"cmd", "env-pass"},
+		"http":  {"url", "method", "header", "token"},
+		"sse":   {"url", "header", "token"},
+		"slack": {"channel", "thread", "user", "text-glob", "token", "app-token"},
 	}
 	got := map[string]map[string]bool{}
 	for _, s := range doc.Sources {
@@ -959,5 +963,89 @@ func TestSSEStreamIsMatched(t *testing.T) {
 	}
 	if strings.Contains(res.stdout, token) || strings.Contains(res.stderr, token) {
 		t.Error("the token leaked into the output of an sse run")
+	}
+}
+
+// --- slack -----------------------------------------------------------------
+
+// TestSlackSubcommandReachesTheSourceConstructor covers `monitaurus wait slack
+// --channel deploys --regex released` up to, but not including, the first API
+// call: the flags become a validated condition, the condition becomes a
+// matcher and a source, and the source is the slack one. Everything past
+// construction needs a workspace, so it belongs to the source's own tests.
+func TestSlackSubcommandReachesTheSourceConstructor(t *testing.T) {
+	t.Parallel()
+	def, ok := lookupSource("slack")
+	if !ok {
+		t.Fatal("the slack source is not in the registry")
+	}
+
+	cases := []struct {
+		name string
+		opts *sourceOpts
+		args []string
+		want string
+	}{
+		{
+			name: "channel flag",
+			opts: &sourceOpts{channel: "deploys"},
+			want: "slack:deploys",
+		},
+		{
+			name: "channel as the positional argument",
+			opts: &sourceOpts{},
+			args: []string{"#deploys"},
+			want: "slack:#deploys",
+		},
+		{
+			name: "thread narrows the watch",
+			opts: &sourceOpts{channel: "C0123ABCD", thread: "1700.0001"},
+			want: "slack:C0123ABCD:1700.0001",
+		},
+		{
+			name: "socket mode with an app token",
+			opts: &sourceOpts{channel: "deploys", appToken: "literal:xapp-test"},
+			want: "slack:deploys",
+		},
+		{
+			name: "every filter at once",
+			opts: &sourceOpts{
+				channel:  "deploys",
+				user:     "U123",
+				textGlob: "*github.com/acme/*/pull/*",
+				token:    "literal:xoxb-test",
+			},
+			want: "slack:deploys",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			rf := &runFlags{regex: "released"}
+			in, err := flagInput(rf, def, tc.opts, tc.args)
+			if err != nil {
+				t.Fatalf("flagInput: %v", err)
+			}
+			f, err := config.FlagConfig(in)
+			if err != nil {
+				t.Fatalf("FlagConfig: %v", err)
+			}
+			cond, ok := f.Conditions["default"]
+			if !ok {
+				t.Fatalf("conditions = %v, want one named default", f.Conditions)
+			}
+			if cond.Source != "slack" || cond.Regex != "released" {
+				t.Errorf("condition = %+v", cond)
+			}
+
+			bc := &buildCtx{secrets: secret.NewStore(nil), opts: tc.opts}
+			src, err := def.build(bc, cond)
+			if err != nil {
+				t.Fatalf("build: %v", err)
+			}
+			if got := src.Identity(); got != tc.want {
+				t.Errorf("Identity() = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }

@@ -15,6 +15,7 @@ import (
 	"github.com/petertrerotola/monitaurus/internal/source/execsrc"
 	"github.com/petertrerotola/monitaurus/internal/source/filesrc"
 	"github.com/petertrerotola/monitaurus/internal/source/httpsrc"
+	"github.com/petertrerotola/monitaurus/internal/source/slacksrc"
 	"github.com/petertrerotola/monitaurus/internal/source/ssesrc"
 )
 
@@ -43,6 +44,13 @@ type sourceOpts struct {
 	send    string
 	token   string
 	headers []string
+
+	// slack
+	channel  string
+	thread   string
+	user     string
+	textGlob string
+	appToken string
 }
 
 // sourceDef registers one compiled-in source: its subcommand surface and the
@@ -67,7 +75,7 @@ type sourceDef struct {
 }
 
 // sourceDefs is the registry of compiled-in sources, in display order.
-var sourceDefs = []*sourceDef{fileSourceDef, execSourceDef, httpSourceDef, sseSourceDef}
+var sourceDefs = []*sourceDef{fileSourceDef, execSourceDef, httpSourceDef, sseSourceDef, slackSourceDef}
 
 func lookupSource(name string) (*sourceDef, bool) {
 	for _, d := range sourceDefs {
@@ -191,6 +199,52 @@ var sseSourceDef = &sourceDef{
 			Headers:    headers,
 			TokenValue: token.value,
 		})
+	},
+}
+
+var slackSourceDef = &sourceDef{
+	name:   "slack",
+	short:  "Watch a Slack channel or thread for new messages",
+	argDoc: "[<channel>]",
+	target: func(o *sourceOpts) string { return o.channel },
+	flags: func(f *pflag.FlagSet, o *sourceOpts) {
+		f.StringVar(&o.channel, "channel", "", "channel name or id to read, such as deploys or C0123ABCD")
+		f.StringVar(&o.thread, "thread", "", "restrict the watch to one thread, named by its parent ts")
+		f.StringVar(&o.user, "user", "", "keep only messages from this sender id or bot name")
+		f.StringVar(&o.textGlob, "text-glob", "", "keep only messages whose text or a URL in it matches this glob")
+		f.StringVar(&o.token, "token", "", "bot-token reference, such as env:SLACK_BOT_TOKEN")
+		f.StringVar(&o.appToken, "app-token", "", "app-level-token reference enabling socket mode, such as env:SLACK_APP_TOKEN")
+	},
+	build: func(bc *buildCtx, c config.Condition) (source.Source, error) {
+		_, token, err := bc.resolveAuth(c)
+		if err != nil {
+			return nil, err
+		}
+		cfg := slacksrc.Config{
+			Channel:  c.Channel,
+			Thread:   bc.opts.thread,
+			User:     bc.opts.user,
+			TextGlob: bc.opts.textGlob,
+			BotToken: token.value,
+			Interval: interval(c),
+		}
+		if token.reresolve != nil {
+			cfg.Reresolve = token.reresolve
+		}
+		if ref := bc.opts.appToken; ref != "" {
+			// An app token is a credential like any other, so it is
+			// resolved through the store and redacted with the rest.
+			if config.IsCredentialRef(ref) {
+				r, rerr := bc.secrets.Resolve(ref)
+				if rerr != nil {
+					return nil, fmt.Errorf("app-token %s: %w", ref, rerr)
+				}
+				cfg.AppToken = r.Value
+			} else {
+				cfg.AppToken = ref
+			}
+		}
+		return slacksrc.New(cfg)
 	},
 }
 
