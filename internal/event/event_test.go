@@ -262,13 +262,13 @@ func TestRedactorPrefersLongestSecret(t *testing.T) {
 	// A short secret that is a prefix of a long one must not shred the long
 	// one into a half-redacted string.
 	r := NewRedactor()
-	r.Register("short", "abc")
-	r.Register("long", "abc-def-ghi")
+	r.Register("short", "abcd")
+	r.Register("long", "abcd-def-ghi")
 
-	if got, want := r.Redact("abc-def-ghi"), "[redacted:long]"; got != want {
+	if got, want := r.Redact("abcd-def-ghi"), "[redacted:long]"; got != want {
 		t.Errorf("Redact = %q, want %q", got, want)
 	}
-	if got, want := r.Redact("abc"), "[redacted:short]"; got != want {
+	if got, want := r.Redact("abcd"), "[redacted:short]"; got != want {
 		t.Errorf("Redact = %q, want %q", got, want)
 	}
 }

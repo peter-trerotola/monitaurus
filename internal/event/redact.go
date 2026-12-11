@@ -20,14 +20,21 @@ type Redactor struct {
 // NewRedactor returns an empty redactor.
 func NewRedactor() *Redactor { return &Redactor{} }
 
+// MinSecretLength is the shortest secret Register accepts. A one- or
+// two-character "secret" (a stub value in a fixture, a CI placeholder) occurs
+// incidentally in almost every line — keys, timestamps, the word "event" —
+// so replacing it would shred the NDJSON stream instead of protecting it.
+const MinSecretLength = 4
+
 // Register records secret under name, so later output replaces every
 // occurrence of secret with "[redacted:name]".
 //
-// Empty secrets are ignored, as are duplicate registrations of the same
-// (name, secret) pair. Longer secrets are redacted first, so a secret that
-// contains another is not partially rewritten.
+// Empty secrets and secrets shorter than [MinSecretLength] are ignored, as
+// are duplicate registrations of the same (name, secret) pair. Longer
+// secrets are redacted first, so a secret that contains another is not
+// partially rewritten.
 func (r *Redactor) Register(name, secret string) {
-	if r == nil || secret == "" {
+	if r == nil || len(secret) < MinSecretLength {
 		return
 	}
 	r.mu.Lock()
