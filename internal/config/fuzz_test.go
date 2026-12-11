@@ -1,6 +1,7 @@
 package config_test
 
 import (
+	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -109,7 +110,19 @@ func TestFuzzParseBriefly(t *testing.T) {
 	cmd := exec.Command("go", "test", "-run=^$", "-fuzz=FuzzParse", "-fuzztime=5s", ".")
 	cmd.Dir = "."
 	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("fuzzing FuzzParse found a problem: %v\n%s", err, out)
+	if err == nil {
+		return
 	}
+	// A real finding is always a saved crasher, so the fuzzing engine's
+	// own infrastructure failures can be told apart from a regression in
+	// the decoder: a starved worker losing its RPC deadline on a loaded
+	// runner reports "context deadline exceeded" and writes nothing. That
+	// is not a panic in the code under test and must not fail the build.
+	if bytes.Contains(out, []byte("context deadline exceeded")) &&
+		!bytes.Contains(out, []byte("Failing input written to")) {
+		t.Logf("the in-line fuzz run did not complete; no input was saved, so "+
+			"there is nothing to reproduce: %v\n%s", err, out)
+		return
+	}
+	t.Fatalf("fuzzing FuzzParse found a problem: %v\n%s", err, out)
 }

@@ -1,0 +1,20 @@
+# Keep the working tree byte-identical on every platform.
+#
+# Several tests compare files on disk against Go string literals (golden
+# error texts, the embedded SKILL.md frontmatter, the cookbook fences), so a
+# CRLF checkout on Windows is not a cosmetic difference — it breaks the
+# build. `eol=lf` overrides core.autocrlf, which GitHub's Windows runners
+# turn on by default.
+* text=auto eol=lf
+
+# Binaries must never be touched.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pdf binary
+*.zip binary
+*.gz binary
+*.woff binary
+*.woff2 binary
