@@ -51,28 +51,6 @@ func TestVersionFallsBackToDev(t *testing.T) {
 	}
 }
 
-// TestStubsExitTwo walks every subcommand a later wave still owns. The exit
-// code matters to callers now, even though the behaviour lands later.
-func TestStubsExitTwo(t *testing.T) {
-	for _, name := range []string{"serve"} {
-		t.Run(name, func(t *testing.T) {
-			_, err := execute(t, name)
-			if err == nil {
-				t.Fatal("a stub must report an error")
-			}
-			if got := exitCodeFor(err); got != exitUsage {
-				t.Errorf("exit code = %d, want %d", got, exitUsage)
-			}
-			if !strings.Contains(err.Error(), "not implemented") {
-				t.Errorf("error = %q, want it to say the command is not implemented", err)
-			}
-			if !strings.Contains(err.Error(), name) {
-				t.Errorf("error = %q, want it to name the command", err)
-			}
-		})
-	}
-}
-
 func TestBareCommandIsAUsageError(t *testing.T) {
 	out, err := execute(t)
 	if err == nil {

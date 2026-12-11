@@ -323,7 +323,7 @@ func TestExitTwoUsageErrors(t *testing.T) {
 		{"check with no file", []string{"check"}},
 		{"check on an invalid file", []string{"check", "-c", badSource}},
 		{"hook with no subcommand", []string{"hook"}},
-		{"serve is not implemented", []string{"serve"}},
+		{"serve with an unsupported transport", []string{"serve", "--transport", "http"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

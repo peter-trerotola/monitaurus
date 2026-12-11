@@ -10,14 +10,13 @@
 //	monitaurus sources                              list the compiled-in sources
 //	monitaurus hook <stop|pretooluse>               answer an agent hook on stdin
 //	monitaurus hook <register|ack|list>             manage the outstanding waits
+//	monitaurus serve                                serve MCP on stdio
 //	monitaurus version
 //
 // Events are NDJSON on stdout and nothing else is; diagnostics are NDJSON on
 // stderr, and --quiet silences them. The exit code is the answer a script
 // branches on: 0 matched or stopped cleanly, 1 runtime failure, 2 usage or
 // configuration, 3 a source gave up, 75 resumable timeout, 124 timeout.
-//
-// `serve` is still a stub and exits 2.
 //
 // The `hook` subcommands are the exception to the exit-code contract: they
 // implement an agent runtime's hook protocol and always exit 0, because a hook
