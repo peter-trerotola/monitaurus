@@ -39,23 +39,49 @@ func run(t *testing.T, s *httpsrc.Source) (chan source.Observation, func() error
 	return out, stop
 }
 
-// recvTick nudges the test clock forward by d until the next observation
-// arrives. The retry loop closes a benign race: the source registers the next
-// timer just after the previous poll, so a single Advance can land before
-// there is any timer to fire.
+// tickBudget bounds the failsafe loops below. The synchronisation itself is
+// deterministic — the clock is only advanced once a timer is actually pending —
+// so the budget is never consumed on a healthy machine. It is generous for the
+// same reason the engine's failsafes are: a loaded CI runner can stall a
+// goroutine for seconds, and a timeout there must report a real stall rather
+// than scheduler noise.
+const tickBudget = 30 * time.Second
+
+// awaitTimer waits until the source has registered at least n timers on the
+// test clock, so an Advance cannot land before there is any timer to fire.
+// [testkit.Clock.BlockUntil] would be the direct spelling, but it waits on a
+// condition variable with no deadline, which turns a source that never arms a
+// timer into a whole-suite hang instead of one failed test.
+func awaitTimer(t *testing.T, clk *testkit.Clock, n int) {
+	t.Helper()
+	deadline := time.Now().Add(tickBudget)
+	for time.Now().Before(deadline) {
+		if clk.Waiters() >= n {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatalf("source registered fewer than %d timers within %s", n, tickBudget)
+}
+
+// recvTick moves the test clock forward by d and returns the observation the
+// resulting poll produces.
+//
+// The wait-then-advance order is what makes this deterministic: the source
+// registers its next timer just after the previous poll returns, so the test
+// waits for that timer to exist before firing it, rather than advancing
+// repeatedly and hoping one of the nudges lands.
 func recvTick(t *testing.T, clk *testkit.Clock, d time.Duration, out <-chan source.Observation) source.Observation {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		clk.Advance(d)
-		select {
-		case obs := <-out:
-			return obs
-		case <-time.After(5 * time.Millisecond):
-		}
+	awaitTimer(t, clk, 1)
+	clk.Advance(d)
+	select {
+	case obs := <-out:
+		return obs
+	case <-time.After(tickBudget):
+		t.Fatalf("no observation emitted within %s of advancing the clock", tickBudget)
+		return source.Observation{}
 	}
-	t.Fatal("no observation emitted after advancing the clock")
-	return source.Observation{}
 }
 
 func recv(t *testing.T, out <-chan source.Observation) source.Observation {
