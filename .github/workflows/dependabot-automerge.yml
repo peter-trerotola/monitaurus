@@ -3,9 +3,18 @@
 # gh pr merge --auto only arms GitHub's native auto-merge; branch
 # protection's required status checks still gate the actual merge, so a
 # red check means no merge. Squash keeps main linear and conventional.
+#
+# Branch protection requires branches to be up to date, so every merge
+# re-stales the rest of a dependabot burst and auto-merge stalls on
+# BEHIND. The update job kicks stale dependabot branches each time main
+# moves, which re-runs their checks and lets auto-merge finish the queue
+# one PR at a time.
 name: Dependabot automerge
 
-on: pull_request
+on:
+  pull_request:
+  push:
+    branches: [main]
 
 permissions:
   contents: write
@@ -13,7 +22,7 @@ permissions:
 
 jobs:
   automerge:
-    if: github.actor == 'dependabot[bot]'
+    if: github.event_name == 'pull_request' && github.actor == 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
       - name: Enable auto-merge
@@ -21,3 +30,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR_URL: ${{ github.event.pull_request.html_url }}
         run: gh pr merge --auto --squash "$PR_URL"
+
+  update-stale:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Update BEHIND dependabot branches
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for n in $(gh pr list --repo "$GITHUB_REPOSITORY" --author 'app/dependabot' \
+              --state open --json number,mergeStateStatus \
+              --jq '.[] | select(.mergeStateStatus == "BEHIND") | .number'); do
+            echo "updating stale PR #$n"
+            gh pr update-branch "$n" --repo "$GITHUB_REPOSITORY" || true
+          done
