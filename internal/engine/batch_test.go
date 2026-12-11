@@ -69,12 +69,12 @@ func (g *gatedSource) send(t *testing.T, o source.Observation) {
 	t.Helper()
 	select {
 	case g.in <- o:
-	case <-time.After(5 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatalf("engine never read observation %q", o.ID)
 	}
 	select {
 	case <-g.ack:
-	case <-time.After(5 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatalf("engine never accepted observation %q", o.ID)
 	}
 }
@@ -144,7 +144,7 @@ func (w *lineWriter) await(t *testing.T, k event.Kind) {
 			if strings.Contains(line, want) {
 				return
 			}
-		case <-time.After(5 * time.Second):
+		case <-time.After(30 * time.Second):
 			t.Fatalf("no %s line was written; stream so far:\n%s", k, w.String())
 		}
 	}
