@@ -1,6 +1,6 @@
 module github.com/peter-trerotola/monitaurus
 
-go 1.25.4
+go 1.26
 
 require (
 	github.com/PuerkitoBio/goquery v1.10.3
@@ -10,7 +10,7 @@ require (
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/itchyny/gojq v0.12.17
 	github.com/ohler55/ojg v1.28.10
-	github.com/slack-go/slack v0.15.0
+	github.com/slack-go/slack v0.36.0
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.9
 	github.com/zalando/go-keyring v0.2.8
