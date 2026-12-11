@@ -1,0 +1,39 @@
+name: live
+
+# The functional suite, against the real internet. It is deliberately NOT in
+# branch protection: a failure here means GitHub changed a field, ntfy was
+# down, or a TLS default moved — things a human has to look at, not things a
+# merge should wait on. Everything that must gate a merge lives in ci.yml.
+on:
+  schedule:
+    # 06:00 UTC, nightly.
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  live:
+    name: live functional suite
+    runs-on: ubuntu-latest
+    # No continue-on-error: a real failure must be visible as a red job. The
+    # job simply gates nothing.
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25.x"
+          cache: true
+      - name: go test -tags live
+        env:
+          # The GitHub check is read-only and public, but the default token
+          # lifts the per-runner rate limit.
+          GITHUB_TOKEN: ${{ github.token }}
+          # Absent secrets leave these empty, and the Slack test skips with a
+          # reason rather than failing.
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          SLACK_APP_TOKEN: ${{ secrets.SLACK_APP_TOKEN }}
+          SLACK_CHANNEL: ${{ secrets.SLACK_CHANNEL }}
+        run: go test -tags live ./livetest/ -v
