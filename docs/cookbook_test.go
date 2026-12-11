@@ -412,6 +412,14 @@ func TestCookbookRecipes(t *testing.T) {
 // and checks what it produced.
 func runRecipe(t *testing.T, r fence, files map[string]fence) {
 	t.Helper()
+	// A `run` recipe is a POSIX shell command line, and the fakes it runs
+	// against are `#!/bin/sh` scripts. Windows has neither: cmd.exe cannot
+	// execute an extensionless shell script, so the recipe would wait for
+	// a match that can never arrive. The fences themselves are still
+	// checked there by the `syntax` mode, which needs no shell.
+	if runtime.GOOS == "windows" {
+		t.Skip("cookbook recipes are POSIX shell; their fakes are sh scripts")
+	}
 	fx, ok := fixtures[r.name]
 	if !ok {
 		t.Fatalf("recipe %q is marked %q but has no fixture; add one to docs/cookbook_test.go "+
@@ -570,6 +578,12 @@ func shell(t *testing.T, dir, script string) result {
 
 	cmd := exec.CommandContext(ctx, "sh", "-c", script)
 	cmd.Dir = dir
+	// A recipe backgrounds nothing, but `sh` is not the only process in
+	// the tree: monitaurus is a grandchild holding the same stdout pipe.
+	// Killing `sh` on ctx expiry therefore does not close the pipe, and
+	// without WaitDelay the Wait below blocks on the copying goroutines
+	// forever instead of reporting the timeout.
+	cmd.WaitDelay = 5 * time.Second
 	cmd.Env = append(os.Environ(),
 		"PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"),
 		"XDG_STATE_HOME="+filepath.Join(dir, "state"),
@@ -581,7 +595,7 @@ func shell(t *testing.T, dir, script string) result {
 	res := result{stdout: out.String(), stderr: errb.String()}
 	switch {
 	case err == nil:
-	case ctx.Err() != nil:
+	case ctx.Err() != nil, errors.Is(err, exec.ErrWaitDelay):
 		t.Fatalf("recipe did not finish within %s; it never matched\nstdout:\n%s\nstderr:\n%s",
 			recipeTimeout, res.stdout, res.stderr)
 	default:

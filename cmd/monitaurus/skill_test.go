@@ -22,7 +22,7 @@ func TestEmbeddedSkillMatchesCanonical(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read the canonical SKILL.md: %v", err)
 	}
-	if skillDoc == string(want) {
+	if normalizeEOL(skillDoc) == normalizeEOL(string(want)) {
 		return
 	}
 	t.Errorf("the embedded skill has drifted from the canonical one.\n"+
@@ -47,7 +47,7 @@ func firstDiff(a, b string) int {
 // TestEmbeddedSkillIsUsable guards against the embed silently producing
 // nothing — a missing file is a build error, but an empty one is not.
 func TestEmbeddedSkillIsUsable(t *testing.T) {
-	if !strings.HasPrefix(skillDoc, "---\n") {
+	if !strings.HasPrefix(normalizeEOL(skillDoc), "---\n") {
 		t.Error("the embedded skill does not open with its frontmatter block")
 	}
 	if !strings.Contains(skillDoc, "monitaurus wait") {
