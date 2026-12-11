@@ -1,0 +1,17 @@
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {%- seo -%}
+  <link rel="stylesheet" href="{{ "/assets/main.css" | relative_url }}">
+  {%- feed_meta -%}
+  {%- if jekyll.environment == 'production' and site.google_analytics -%}
+    {%- include google-analytics.html -%}
+  {%- endif -%}
+  {%- comment -%}
+    GitHub Pages builds with minima 2.5.1, whose head.html has no custom-head
+    hook (that arrived in minima 3). This override is minima 2.5.1's head.html
+    plus the one line below, so the fonts and favicon actually load.
+  {%- endcomment -%}
+  {%- include custom-head.html -%}
+</head>

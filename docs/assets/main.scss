@@ -5,7 +5,8 @@
  *
  * GitHub Pages builds with minima 2.5.1 (no skin support), so this sheet
  * imports the theme and repaints it completely. Fonts and the favicon load
- * from _includes/custom-head.html, which minima 2.5 injects into <head>.
+ * from _includes/custom-head.html, which _includes/head.html (an override of
+ * minima 2.5.1's, which has no custom-head hook of its own) pulls into <head>.
  *
  * Identity: a dark terrarium — deep green-black ground, bioluminescent
  * teal accent, amber for warmth. Sora for display, Public Sans for body,
@@ -159,15 +160,27 @@ figure.highlight {
   background: $panel-2;
   border-radius: 10px;
 
-  .c, .cm, .c1, .cs { color: #5f7a70; font-style: italic; }
-  .k, .kd, .kn, .kt { color: #7fd8ff; }
-  .s, .s1, .s2, .sb { color: $accent-2; }
-  .m, .mi, .mf      { color: $amber; }
-  .na, .nf, .nx     { color: #c9b8ff; }
-  .nb, .bp          { color: $amber; }
-  .gp               { color: $accent; font-weight: 650; }  /* console $ prompt */
-  .go               { color: $muted; }                      /* console output  */
-  .err              { color: $ink; background: none; }
+  /* minima's rouge theme is a light one (navy, #458, #0086B3, #900…), and any
+   * token not repainted here kept it: on this ground those were near
+   * invisible, notably every --flag in a console block. So every token starts
+   * at the ink colour with no bold or underline, and only the ones below
+   * get a colour of their own. */
+  span { color: $ink; font-weight: inherit; font-style: inherit; background: none; text-decoration: none; }
+
+  .c, .ch, .cm, .c1, .cs, .cp, .cpf { color: #6f8d82; font-style: italic; }
+  .k, .kc, .kd, .kn, .kp, .kr, .kt   { color: #7fd8ff; }
+  .s, .s1, .s2, .sa, .sb, .sc, .sd, .se, .sh, .si, .sr, .ss, .sx { color: $accent-2; }
+  .m, .mb, .mf, .mh, .mi, .mo, .il   { color: $amber; }
+  .na, .nf, .nx, .fm                 { color: #c9b8ff; }
+  .nb, .bp                           { color: $amber; }
+  .nt, .nv, .vc, .vg, .vi, .no, .nc, .ne, .nl, .nn, .ni, .nd { color: #a9d8ff; }
+  .o, .ow, .p                        { color: #b9cbc4; }
+  .gp  { color: $accent; font-weight: 650; }  /* console $ prompt */
+  .go  { color: $muted; }                      /* console output  */
+  .gh, .gu { color: $accent-2; }
+  .gi  { color: #8fe3a8; }
+  .gd  { color: #ff9b9b; }
+  .err { color: $ink; }
 }
 
 /* ----- tables: the benchmark numbers ----- */
