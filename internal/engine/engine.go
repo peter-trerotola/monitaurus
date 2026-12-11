@@ -16,6 +16,15 @@
 //   - Checkpoint before print. When a state store is configured, every match
 //     is durably recorded before it is written to stdout, so a crash costs a
 //     duplicate rather than a lost event.
+//
+// Two optional filters sit between a source and its matchers:
+//
+//   - Throttle-collect debouncing ([Options.Debounce], [Condition.Debounce])
+//     collects a burst into one batch and delivers it as a unit; see
+//     [batcher] and the [MetaBatchSize] family of event keys.
+//   - A sliding dedupe window ([Options.DedupWindow]) suppresses an
+//     observation the run already emitted. It complements, rather than
+//     replaces, the state store's permanent across-run dedupe; see [dedupe].
 package engine
 
 import (
@@ -54,6 +63,11 @@ type Condition struct {
 	// condition. An empty slice means every observation matches, which is
 	// how "wait until this source emits anything" is expressed.
 	Matchers []match.Matcher
+	// Debounce overrides [Options.Debounce] for this condition. Zero
+	// inherits the run-wide setting; a negative value disables debouncing
+	// for this condition even when the run enables it. See
+	// [DefaultDebounceWindow].
+	Debounce time.Duration
 }
 
 // Options configures a single [Run].
@@ -75,9 +89,23 @@ type Options struct {
 	// before the run starts, dropping them from the replay set. Zero
 	// acknowledges nothing.
 	Ack int
-	// KeepaliveInterval emits a keepalive event on this cadence while
-	// waiting. Zero disables keepalives.
+	// KeepaliveInterval emits a keepalive event when no event has been
+	// written for this long. Any event written resets the cadence. Zero
+	// disables keepalives.
 	KeepaliveInterval time.Duration
+	// Debounce is the run-wide throttle-collect window: the first
+	// observation from a condition opens a window, everything that
+	// condition produces inside it is collected, and the batch is
+	// evaluated and delivered as one unit when the window closes. Zero
+	// disables debouncing; [DefaultDebounceWindow] is the conventional
+	// value to pass. Per-condition overrides live on [Condition.Debounce].
+	Debounce time.Duration
+	// DedupWindow suppresses an observation whose (Source, ID) — or
+	// (Source, hash of Body) when ID is empty — was already emitted less
+	// than this long ago. Zero disables it; [DefaultDedupWindow] is the
+	// conventional value to pass. This is a within-run sliding window,
+	// independent of the state store's permanent across-run dedupe.
+	DedupWindow time.Duration
 	// Clock supplies time. Nil means the wall clock.
 	Clock clock.Clock
 	// Encoder writes events. Nil discards them.
@@ -119,6 +147,15 @@ func (o Options) Validate() error {
 	}
 	if o.Timeout < 0 {
 		return fmt.Errorf("%w: negative timeout %s", ErrUsage, o.Timeout)
+	}
+	if o.Debounce < 0 {
+		return fmt.Errorf("%w: negative debounce window %s", ErrUsage, o.Debounce)
+	}
+	if o.DedupWindow < 0 {
+		return fmt.Errorf("%w: negative dedupe window %s", ErrUsage, o.DedupWindow)
+	}
+	if o.KeepaliveInterval < 0 {
+		return fmt.Errorf("%w: negative keepalive interval %s", ErrUsage, o.KeepaliveInterval)
 	}
 	seen := make(map[string]struct{}, len(o.Conditions))
 	for i, c := range o.Conditions {
@@ -174,7 +211,14 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 		want = 1
 	}
 
-	r := &runner{opts: opts, clk: clk, mode: mode, want: want}
+	r := &runner{
+		opts:  opts,
+		clk:   clk,
+		mode:  mode,
+		want:  want,
+		batch: newBatcher(opts),
+		dedup: newDedupe(opts.DedupWindow),
+	}
 	res, err := r.run(ctx)
 
 	// The done event is best-effort: a broken stdout must not mask the real
@@ -188,16 +232,30 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 }
 
 type runner struct {
-	opts Options
-	clk  clock.Clock
-	mode Mode
-	want int
+	opts  Options
+	clk   clock.Clock
+	mode  Mode
+	want  int
+	batch *batcher
+	dedup *dedupe
 
 	matches int
 	seq     int
+
+	// lastWrite is when the most recent event was written. The keepalive
+	// cadence measures from it, so a run producing real events does not
+	// also produce keepalives.
+	lastWrite time.Time
+	// batches counts delivered batches, numbering [MetaBatchID].
+	batches int
 }
 
 func (r *runner) emit(ev event.Event) error {
+	if !ev.Event.Diagnostic() {
+		// Diagnostics go to stderr; only the event stream resets the
+		// keepalive cadence.
+		r.lastWrite = r.clk.Now()
+	}
 	if r.opts.Encoder == nil {
 		return nil
 	}
@@ -227,6 +285,10 @@ func (r *runner) run(ctx context.Context) (Result, error) {
 	fired := make([]bool, len(r.opts.Conditions))
 	obsCh := make(chan observed)
 	errCh := make(chan error, 1)
+	// batchCh carries the index of a condition whose throttle-collect
+	// window has closed. It is buffered per condition so a window goroutine
+	// never blocks the loop it is reporting to.
+	batchCh := make(chan int, len(r.opts.Conditions))
 
 	for i, c := range r.opts.Conditions {
 		go r.supervise(ctx, i, c, obsCh, errCh)
@@ -254,6 +316,13 @@ func (r *runner) run(ctx context.Context) (Result, error) {
 			return r.onTimeout()
 
 		case <-keepaliveCh:
+			// A real event written since the timer was armed
+			// pushes the next keepalive out, so the cadence
+			// measures silence rather than wall time.
+			if quiet := r.clk.Now().Sub(r.lastWrite); quiet < r.opts.KeepaliveInterval {
+				keepaliveCh = r.clk.After(r.opts.KeepaliveInterval - quiet)
+				continue
+			}
 			// Keepalives are advisory: a failure to write one
 			// should not abort an otherwise healthy wait.
 			_ = r.emit(event.New(event.KindKeepalive, r.clk.Now()))
@@ -269,7 +338,32 @@ func (r *runner) run(ctx context.Context) (Result, error) {
 			}, err
 
 		case o := <-obsCh:
-			satisfied, err := r.handle(o, fired)
+			if r.batch.enabled(o.cond) {
+				// Collect: the batch is evaluated when its
+				// window closes, not now.
+				if w, arm := r.batch.collect(o.cond, o.obs); arm {
+					armWindow(ctx, r.clk, w, o.cond, batchCh)
+				}
+				continue
+			}
+			satisfied, err := r.handleBatch(o.cond, []source.Observation{o.obs}, false, fired)
+			if err != nil {
+				return Result{
+					ExitCode: ExitRuntimeError,
+					Reason:   err.Error(),
+					Matches:  r.matches,
+				}, err
+			}
+			if satisfied {
+				return Result{
+					ExitCode: ExitMatched,
+					Reason:   "matched",
+					Matches:  r.matches,
+				}, nil
+			}
+
+		case idx := <-batchCh:
+			satisfied, err := r.handleBatch(idx, r.batch.take(idx), true, fired)
 			if err != nil {
 				return Result{
 					ExitCode: ExitRuntimeError,
@@ -325,37 +419,59 @@ func (r *runner) onTimeout() (Result, error) {
 	return Result{ExitCode: ExitTimeout, Reason: "timeout", Matches: r.matches}, nil
 }
 
-// handle evaluates one observation and reports whether the run is satisfied.
-func (r *runner) handle(o observed, fired []bool) (bool, error) {
-	cond := r.opts.Conditions[o.cond]
+// candidate is an observation that passed its condition's matchers, together
+// with whatever they extracted from it.
+type candidate struct {
+	obs       source.Observation
+	extracted map[string]string
+}
+
+// handleBatch evaluates one condition's observations and reports whether the
+// run is satisfied. An unbatched observation arrives here as a batch of one
+// with batched false, which emits exactly what it did before debouncing
+// existed; a batch delivered from a closed throttle-collect window arrives
+// with batched true, which adds the batch metadata.
+//
+// The whole batch is evaluated before anything is emitted, so every match
+// event in it can carry the batch's final size, and the run's satisfaction is
+// checked only once the batch has been written: a batch is delivered as a
+// unit, so Count may be overshot by at most one batch.
+func (r *runner) handleBatch(idx int, batch []source.Observation, batched bool, fired []bool) (bool, error) {
+	cond := r.opts.Conditions[idx]
 	name := cond.displayName()
 
-	if st := r.opts.State; st != nil && o.obs.ID != "" {
-		if !st.MarkSeen(o.obs.Source, o.obs.ID) {
-			return false, nil
+	candidates := make([]candidate, 0, len(batch))
+	for _, obs := range batch {
+		if ok := r.evaluate(cond, name, obs); ok != nil {
+			candidates = append(candidates, *ok)
 		}
+	}
+	if len(candidates) == 0 {
+		return false, nil
 	}
 
-	extracted := map[string]string{}
-	for _, m := range cond.Matchers {
-		v, err := m.Match(o.obs)
-		if err != nil {
-			r.emitDiag(event.Errorf(r.clk.Now(), fmt.Errorf("condition %q: matcher: %w", name, err)))
-			return false, nil
-		}
-		if !v.Matched {
-			return false, nil
-		}
-		for k, val := range v.Extracted {
-			extracted[k] = val
-		}
+	if batched {
+		r.batches++
 	}
-
-	if err := r.emitMatch(name, o.obs, extracted); err != nil {
-		return false, err
+	for i, c := range candidates {
+		if batched {
+			if c.extracted == nil {
+				c.extracted = map[string]string{}
+			}
+			c.extracted[MetaBatchSize] = itoa(len(candidates))
+			c.extracted[MetaBatchIndex] = itoa(i)
+			c.extracted[MetaBatchID] = itoa(r.batches)
+		}
+		// Record the dedupe key before printing, for the same reason
+		// the state store checkpoints before printing: the window must
+		// never claim an event was not emitted when it was.
+		r.dedup.record(c.obs, r.clk.Now())
+		if err := r.emitMatch(name, c.obs, c.extracted); err != nil {
+			return false, err
+		}
+		r.matches++
+		fired[idx] = true
 	}
-	r.matches++
-	fired[o.cond] = true
 
 	if r.matches < r.want {
 		return false, nil
@@ -368,6 +484,39 @@ func (r *runner) handle(o observed, fired []bool) (bool, error) {
 		}
 	}
 	return true, nil
+}
+
+// evaluate applies the dedupe gates and the condition's matchers to one
+// observation, returning nil when it must not be emitted.
+func (r *runner) evaluate(cond Condition, name string, obs source.Observation) *candidate {
+	// Across runs: the state store remembers identified observations
+	// permanently, so a resumed run never re-delivers one.
+	if st := r.opts.State; st != nil && obs.ID != "" {
+		if !st.MarkSeen(obs.Source, obs.ID) {
+			return nil
+		}
+	}
+	// Within this run: the sliding window collapses a source that
+	// restates the same item, and forgets it once the window passes.
+	if r.dedup.suppressed(obs, r.clk.Now()) {
+		return nil
+	}
+
+	extracted := map[string]string{}
+	for _, m := range cond.Matchers {
+		v, err := m.Match(obs)
+		if err != nil {
+			r.emitDiag(event.Errorf(r.clk.Now(), fmt.Errorf("condition %q: matcher: %w", name, err)))
+			return nil
+		}
+		if !v.Matched {
+			return nil
+		}
+		for k, val := range v.Extracted {
+			extracted[k] = val
+		}
+	}
+	return &candidate{obs: obs, extracted: extracted}
 }
 
 func (r *runner) emitMatch(name string, obs source.Observation, extracted map[string]string) error {
@@ -428,12 +577,26 @@ func (r *runner) supervise(ctx context.Context, idx int, c Condition, obsCh chan
 
 		attempt++
 		delay := r.opts.Backoff.Delay(attempt)
-		r.emitDiag(event.Log(r.clk.Now(), fmt.Sprintf(
-			"condition %q failed (attempt %d), retrying in %s: %v", name, attempt, delay, err)))
+		r.emitDiag(r.retryEvent(name, attempt, delay, err))
 		if serr := clock.Sleep(ctx, r.clk, delay); serr != nil {
 			return
 		}
 	}
+}
+
+// retryEvent describes a retryable source failure and the backoff that
+// follows it. The message stays human-readable; the structured fields
+// ([MetaAttempt], [MetaRetryIn], [MetaRetryInMS]) let an agent act on it.
+func (r *runner) retryEvent(name string, attempt int, delay time.Duration, err error) event.Event {
+	ev := event.Errorf(r.clk.Now(), fmt.Errorf(
+		"condition %q failed (attempt %d), retrying in %s: %w", name, attempt, delay, err))
+	ev.Condition = name
+	ev.Extracted = map[string]string{
+		MetaAttempt:   itoa(attempt),
+		MetaRetryIn:   delay.String(),
+		MetaRetryInMS: itoa(int(delay.Milliseconds())),
+	}
+	return ev
 }
 
 // runOnce starts the source once, forwarding its observations until it stops.
