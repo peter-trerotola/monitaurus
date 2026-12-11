@@ -36,6 +36,7 @@ minima:
 
 header_pages:
   - index.md
+  - why.md
   - cookbook.md
   - schema.md
   - security.md

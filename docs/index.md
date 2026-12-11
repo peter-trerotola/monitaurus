@@ -31,6 +31,12 @@ $ echo $?
 One process, one answer, one line to parse. On timeout the exit code is 124 and
 nothing else changes about how you read it.
 
+> **Measured, not promised:** in a head-to-head benchmark, a Claude agent that
+> polled for a 45-second deploy spent **5.1× the input tokens and 2.4× the
+> dollars** of an identical agent using one `monitaurus wait` — and the gap
+> grows linearly with wait time (≈30× at a 30-minute wait). The numbers,
+> methodology, and caveats: [Why monitaurus]({{ "/why.html" | relative_url }}).
+
 ## Install
 
 ```sh

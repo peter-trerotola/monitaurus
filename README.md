@@ -135,6 +135,16 @@ one tool call: the process blocks for as long as it takes and costs zero tokens
 while nothing is happening, then wakes the agent with a single line saying what
 changed. The agent spends its budget on the answer, not on the waiting.
 
+Measured, not promised: two identical Claude (Haiku) sessions were given the
+same 45-second fake deploy to wait on — one polling, one using
+`monitaurus wait http`. The polling agent spent **345,116 input tokens and
+$0.0717 over 10 turns**; the monitaurus agent spent **67,886 input tokens and
+$0.0305 over 2 turns** — 5.1× the tokens, 2.4× the cost, same correct answer.
+The gap grows linearly with wait time (≈30× for a 30-minute wait at 30-second
+polls, computed from the measured per-poll cost). Full numbers, methodology,
+and caveats:
+[Why monitaurus](https://peter-trerotola.github.io/monitaurus/why.html).
+
 ## Sources and matchers
 
 Each source accepts the matchers its observations can actually answer. A
