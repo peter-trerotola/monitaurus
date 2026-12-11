@@ -30,11 +30,13 @@ is reported rather than ignored. Results carry both a human-readable text
 content block and `structuredContent`. A client disconnect cancels every watch
 the session started and exits 0.
 
-Conditions are expressed over the five compiled-in sources — `http` (poll an
+Conditions are expressed over the eight compiled-in sources — `http` (poll an
 endpoint), `file` (a path, directory or doublestar glob via filesystem
 notifications), `exec` (run a command on an interval), `sse` (hold a
-server-sent-events stream open) and `slack` (watch a channel or thread over
-socket mode) — with `regex`, `jq`, `jsonpath`, `css` and `glob` body matchers
+server-sent-events stream open), `ws` (hold a websocket open), `grpc` (follow a
+server stream or poll a unary method), `slack` (watch a channel or thread over
+socket mode) and `github` (checks, reviews, comments, workflow runs or
+releases) — with `regex`, `jq`, `jsonpath`, `css` and `glob` body matchers
 plus `status` for HTTP, each source accepting only the matchers its
 observations can answer.
 
@@ -127,10 +129,12 @@ An agent that polls pays for every iteration twice — once as a tool call and
 again as context it re-reads on each later turn. A watch costs one call to start
 and one to collect, with nothing in between.
 
-Conditions are expressed over five sources: an HTTP endpoint polled until its
+Conditions are expressed over eight sources: an HTTP endpoint polled until its
 status or body matches, a file, directory or glob watched via filesystem
-notifications, a command run on an interval, a server-sent-events stream held
-open, or a Slack channel or thread watched over socket mode. Matchers are
+notifications, a command run on an interval, a server-sent-events stream or a
+websocket held open, a gRPC server stream followed or a unary method polled, a
+Slack channel or thread watched over socket mode, or GitHub polled for checks,
+reviews, comments, workflow runs or releases. Matchers are
 regular expressions, jq, JSONPath, CSS selectors, globs and HTTP status ranges,
 and named fields can be extracted onto the result.
 
@@ -172,10 +176,12 @@ exit code, reason and the matching events — either as a status check or blocki
 until the watch finishes. watch_cancel stops one, and watch_list shows what this
 session has running.
 
-Conditions cover five sources: HTTP endpoints polled until the status or body
+Conditions cover eight sources: HTTP endpoints polled until the status or body
 matches, files, directories or globs watched through filesystem notifications,
-commands run on an interval, server-sent-events streams held open, and Slack
-channels or threads over socket mode. Matching is by regular expression, jq,
+commands run on an interval, server-sent-events streams and websockets held
+open, gRPC server streams followed or unary methods polled, Slack channels or
+threads over socket mode, and GitHub checks, reviews, comments, workflow runs
+or releases. Matching is by regular expression, jq,
 JSONPath, CSS selector, glob or HTTP status range, and extracted fields can be
 attached to the result.
 

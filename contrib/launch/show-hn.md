@@ -61,7 +61,7 @@ event. Nothing polled anything; the file watch is fsnotify.
 
 ### What actually exists
 
-Five sources, which are the compiled-in set (`monitaurus sources` prints them
+Eight sources, which are the compiled-in set (`monitaurus sources` prints them
 and their flags as JSON, generated from the flag definitions themselves, and is
 the authority if the README and the binary ever disagree):
 
@@ -70,12 +70,19 @@ the authority if the README and the binary ever disagree):
 - `exec` — run a command on an interval, match its output
 - `http` — poll an endpoint, match status and/or body
 - `sse` — hold a server-sent-events stream open and match frames
+- `ws` — hold a websocket open, with liveness pings and `--send` re-sent after
+  every reconnect so the subscription survives one
+- `grpc` — follow a server stream or poll a unary method, with the method
+  described at run time from server reflection or a `protoc` descriptor file
+  and no generated code anywhere
 - `slack` — watch a channel or one thread for new messages over socket mode,
   with `--user`, `--thread` and `--text-glob` filters
+- `github` — checks, reviews, comments, workflow runs or releases, over the
+  `gh` CLI's existing credentials or the REST API, one API call per tick
 
 Each source accepts only the matchers its observations can answer, and for the
-*discrete* ones (`file`, `sse`, `slack`) a matcher is optional — "wait until
-this file changes at all" is already a complete condition.
+*discrete* ones (`file`, `sse`, `ws`, `github`) a matcher is optional — "wait
+until this file changes at all" is already a complete condition.
 
 Matchers: `--regex`, `--jq` (gojq), `--jsonpath`, `--css` (goquery), `--glob`,
 plus `--status` for HTTP (`2xx`, `200-204`). One body matcher per condition, by
@@ -135,15 +142,13 @@ envelope and exit-code reference plus the replay semantics, and
 
 ### Limitations, honestly
 
-- **`http` and `exec` still poll.** Monitaurus does not make polling disappear
-  for those; it moves the loop out of the agent's context window and into one
-  process. The token saving is real and the network traffic is unchanged.
-  `file`, `sse` and `slack` are genuinely event-driven.
-- **Five sources.** The config schema also reserves the kinds `ws`, `grpc` and
-  `github`; naming one passes validation and is then refused at startup with
-  exit 2 (`source "ws" is not available in this build`) until its subcommand is
-  registered. I'd rather fail loudly there than pretend. If you need a source
-  that isn't there, `exec` plus `--jq` covers a lot of it.
+- **Half the sources still poll.** `http`, `exec`, `github` and `grpc` in
+  `--mode poll` do not make polling disappear; they move the loop out of the
+  agent's context window and into one process. The token saving is real and the
+  network traffic is unchanged. `file`, `sse`, `ws`, `slack` over Socket Mode
+  and `grpc` in `--mode stream` are genuinely event-driven.
+- **Eight sources.** If you need one that isn't there, `exec` plus `--jq`
+  covers a lot of it.
 - One body matcher per condition. Compose with several conditions and `--all`.
 - The Bash guard is a heuristic over shell shape and deliberately conservative,
   since a wrong deny costs a tool call the agent meant to make. It allows bare

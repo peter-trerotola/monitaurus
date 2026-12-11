@@ -76,21 +76,24 @@ linter refuses a credential pasted in literally (vendor prefixes, long hex
 digests, high-entropy token shapes) and names the scheme to move it to; a
 world-readable credential file gets a warning rather than a refusal.
 
-Five compiled-in sources: `file` (fsnotify over a path, directory or doublestar
-glob), `exec` (command on an interval), `http` (poll), `sse` (held-open stream)
-and `slack` (channel or thread over socket mode). Matchers are `regex`, `jq`
+Eight compiled-in sources: `file` (fsnotify over a path, directory or
+doublestar glob), `exec` (command on an interval), `http` (poll), `sse`
+(held-open stream), `ws` (held-open websocket with liveness pings), `grpc`
+(server stream followed, or a unary method polled, with the method described at
+run time from reflection or a descriptor file), `slack` (channel or thread over
+socket mode) and `github` (checks, reviews, comments, workflow runs or
+releases, over `gh` or the REST API). Matchers are `regex`, `jq`
 (gojq), `jsonpath`, `css` (goquery) and `glob`, plus `status` for HTTP; each
 source accepts only the matchers its observations can answer, one body matcher
 per condition, which the validator enforces, and several conditions compose
 with `--any`/`--all`. `monitaurus sources` emits the whole surface as JSON
 generated from the flag definitions, so there's one source of truth for it.
 
-Honest about the obvious objection: `http` and `exec` still poll. The tool does
-not abolish polling for those sources, it relocates the loop from the caller's
-context window into one process with a bounded interval. `file`, `sse` and
-`slack` are genuinely event-driven. The config schema reserves `ws`, `grpc` and
-`github` as kinds, but they aren't in this build and are refused at startup
-with exit 2 rather than quietly ignored.
+Honest about the obvious objection: half the sources still poll. `http`,
+`exec`, `github` and `grpc` in `--mode poll` don't abolish polling; they
+relocate the loop from the caller's context window into one process with a
+bounded interval. `file`, `sse`, `ws`, `slack` over Socket Mode and `grpc` in
+`--mode stream` are genuinely event-driven.
 
 Closest prior art is [wait4x](https://github.com/wait4x/wait4x) (~1.4k stars as
 of Dec 2026), which does readiness checks against a fixed catalogue of services

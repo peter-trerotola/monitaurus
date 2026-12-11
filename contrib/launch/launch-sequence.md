@@ -170,9 +170,11 @@ ones; don't improve them into marketing.
 > flags were wrong", not re-reporting a match after a restart, not printing the
 > token when the server echoes it back. That's what the contract is for.
 >
-> And to be straight about it: for `http` and `exec` sources monitaurus *is*
-> polling. It doesn't abolish the loop, it moves it out of the caller's context
-> and gets the edges right. `file` and `sse` are genuinely event-driven.
+> And to be straight about it: for the `http`, `exec`, `github` and
+> `grpc --mode poll` sources monitaurus *is* polling. It doesn't abolish the
+> loop, it moves it out of the caller's context and gets the edges right.
+> `file`, `sse`, `ws`, `slack` over Socket Mode and `grpc --mode stream` are
+> genuinely event-driven.
 
 ### "Why Go?"
 
@@ -240,15 +242,14 @@ Concede the shape of the concern, then be precise about the threat model.
 > with a failing test case attached — please file it. It's also one hook: if
 > you want the `Stop` hook and not the guard, install one block instead of two.
 
-### "Why only five sources? / Do you support <X>?"
+### "Why only eight sources? / Do you support <X>?"
 
-> Five is what's compiled in and tested: `file`, `exec`, `http`, `sse` and
-> `slack`. The config schema also reserves `ws`, `grpc` and `github`, and
-> naming one of those fails at startup with exit 2 (`source "ws" is not
-> available in this build`) rather than silently doing nothing — I'd rather be
-> refused than guess.
+> Eight are compiled in and tested: `file`, `exec`, `http`, `sse`, `ws`,
+> `grpc`, `slack` and `github`. Five of those can be event-driven — `file`,
+> `sse`, `ws`, `slack` over Socket Mode and `grpc` in `--mode stream`; the rest
+> poll, and I'd rather say so than call relocating a loop an abolition of it.
 >
-> In the meantime `exec` plus `--jq` covers a surprising amount — anything with
+> Beyond them, `exec` plus `--jq` covers a surprising amount — anything with
 > a CLI becomes a source, including `gh`, `kubectl` and `aws`. And `sse` means
 > ntfy works as a source today, so anything that can POST to an ntfy topic can
 > wake an agent.
@@ -284,10 +285,10 @@ Concede the shape of the concern, then be precise about the threat model.
 - Don't post before every install path is verified from a clean machine.
 - Don't quote star counts or adoption numbers for monitaurus. There aren't any
   and inventing momentum is the fastest way to lose a technical audience.
-- Don't claim the websocket, gRPC or GitHub sources. The config schema reserves
-  those kinds, but the CLI has no subcommand for them and refuses them at
-  startup with exit 2. `slack` *is* compiled in as of this writing — re-run
-  `monitaurus sources` before each post and state whatever it prints.
+- Don't claim a source without checking. All eight — including `ws`, `grpc`
+  and `github` — are compiled in as of this writing, but the source list is the
+  one thing in these posts that moves: re-run `monitaurus sources` before each
+  post and state whatever it prints.
 - Don't describe `monitaurus serve` as having a network listener or a remote
   transport. It's stdio only.
 - Don't argue positioning in comment threads. Note the objection, answer the
