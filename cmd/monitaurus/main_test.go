@@ -118,11 +118,14 @@ func TestWaitFlagsAreFrozen(t *testing.T) {
 
 func TestSourceSubcommandFlagsAreFrozen(t *testing.T) {
 	want := map[string][]string{
-		"file":  {"path", "mode", "poll"},
-		"exec":  {"cmd", "env-pass"},
-		"http":  {"url", "method", "header", "token"},
-		"sse":   {"url", "header", "token"},
-		"slack": {"channel", "thread", "user", "text-glob", "token", "app-token"},
+		"file":   {"path", "mode", "poll"},
+		"exec":   {"cmd", "env-pass"},
+		"http":   {"url", "method", "header", "token"},
+		"sse":    {"url", "header", "token"},
+		"ws":     {"url", "header", "token", "send", "ping-interval"},
+		"grpc":   {"addr", "method", "mode", "request", "proto", "reflection", "tls", "insecure-skip-verify", "token"},
+		"slack":  {"channel", "thread", "user", "text-glob", "token", "app-token"},
+		"github": {"repo", "event", "pr", "workflow", "transport", "token"},
 	}
 	for _, parent := range []*cobra.Command{newWaitCmd(), newWatchCmd()} {
 		for _, sub := range parent.Commands() {

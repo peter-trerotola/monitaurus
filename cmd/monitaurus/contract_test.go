@@ -17,6 +17,9 @@ import (
 
 	"github.com/petertrerotola/monitaurus/internal/config"
 	"github.com/petertrerotola/monitaurus/internal/secret"
+	"github.com/petertrerotola/monitaurus/internal/source"
+	"github.com/petertrerotola/monitaurus/internal/source/ghsrc"
+	"github.com/petertrerotola/monitaurus/internal/source/grpcsrc"
 )
 
 // binPath is the real monitaurus binary, built once for the whole package.
@@ -858,11 +861,14 @@ func TestSourcesListsCompiledInSources(t *testing.T) {
 	}
 
 	wantFlags := map[string][]string{
-		"file":  {"path", "mode", "poll"},
-		"exec":  {"cmd", "env-pass"},
-		"http":  {"url", "method", "header", "token"},
-		"sse":   {"url", "header", "token"},
-		"slack": {"channel", "thread", "user", "text-glob", "token", "app-token"},
+		"file":   {"path", "mode", "poll"},
+		"exec":   {"cmd", "env-pass"},
+		"http":   {"url", "method", "header", "token"},
+		"sse":    {"url", "header", "token"},
+		"ws":     {"url", "header", "token", "send", "ping-interval"},
+		"grpc":   {"addr", "method", "mode", "request", "proto", "reflection", "tls", "insecure-skip-verify", "token"},
+		"slack":  {"channel", "thread", "user", "text-glob", "token", "app-token"},
+		"github": {"repo", "event", "pr", "workflow", "transport", "token"},
 	}
 	got := map[string]map[string]bool{}
 	for _, s := range doc.Sources {
@@ -872,6 +878,11 @@ func TestSourcesListsCompiledInSources(t *testing.T) {
 		got[s.Name] = map[string]bool{}
 		for _, f := range s.Flags {
 			got[s.Name][f.Name] = true
+		}
+	}
+	for _, s := range doc.Sources {
+		if _, declared := wantFlags[s.Name]; !declared {
+			t.Errorf("the listing has an undeclared source %q; add it here", s.Name)
 		}
 	}
 	for name, flags := range wantFlags {
@@ -1045,6 +1056,218 @@ func TestSlackSubcommandReachesTheSourceConstructor(t *testing.T) {
 			}
 			if got := src.Identity(); got != tc.want {
 				t.Errorf("Identity() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// --- ws, grpc, github ------------------------------------------------------
+
+// reachConstructor drives one source subcommand's flags the whole way a real
+// invocation does — flagInput, FlagConfig, then the registry's build func —
+// and reports the constructed source. Everything past construction needs the
+// outside world, so it belongs to each source package's own tests.
+func reachConstructor(t *testing.T, name string, rf *runFlags, opts *sourceOpts, args ...string) source.Source {
+	t.Helper()
+	def, ok := lookupSource(name)
+	if !ok {
+		t.Fatalf("the %s source is not in the registry", name)
+	}
+	in, err := flagInput(rf, def, opts, args)
+	if err != nil {
+		t.Fatalf("flagInput: %v", err)
+	}
+	f, err := config.FlagConfig(in)
+	if err != nil {
+		t.Fatalf("FlagConfig: %v", err)
+	}
+	cond, ok := f.Conditions["default"]
+	if !ok {
+		t.Fatalf("conditions = %v, want one named default", f.Conditions)
+	}
+	if cond.Source != name {
+		t.Fatalf("condition source = %q, want %q", cond.Source, name)
+	}
+	src, err := def.build(&buildCtx{secrets: secret.NewStore(nil), opts: opts}, cond)
+	if err != nil {
+		t.Fatalf("build: %v", err)
+	}
+	return src
+}
+
+// TestWSSubcommandReachesTheSourceConstructor covers `monitaurus wait ws
+// --url wss://… --send … --token …` up to the handshake.
+func TestWSSubcommandReachesTheSourceConstructor(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name string
+		opts *sourceOpts
+		args []string
+		want string
+	}{
+		{
+			name: "url flag",
+			opts: &sourceOpts{url: "wss://api.example.com/v1/stream"},
+			want: "ws:wss://api.example.com/v1/stream",
+		},
+		{
+			name: "url as the positional argument",
+			opts: &sourceOpts{},
+			args: []string{"ws://127.0.0.1:9/stream"},
+			want: "ws:ws://127.0.0.1:9/stream",
+		},
+		{
+			name: "subscribe frame, token and liveness cadence",
+			opts: &sourceOpts{
+				url:          "wss://api.example.com/v1/jobs",
+				send:         `{"type":"subscribe","topic":"jobs/4821"}`,
+				token:        "literal:ws-secret",
+				pingInterval: "45s",
+				headers:      []string{"X-Client: monitaurus"},
+			},
+			want: "ws:wss://api.example.com/v1/jobs",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			src := reachConstructor(t, "ws", &runFlags{}, tc.opts, tc.args...)
+			if got := src.Identity(); got != tc.want {
+				t.Errorf("Identity() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestGRPCSubcommandReachesTheSourceConstructor covers both ways a method is
+// described — a descriptor file and server reflection — and both observation
+// modes.
+func TestGRPCSubcommandReachesTheSourceConstructor(t *testing.T) {
+	t.Parallel()
+
+	descriptor := filepath.Join(t.TempDir(), "api.pb")
+	if err := os.WriteFile(descriptor, []byte("not read until Run"), 0o600); err != nil {
+		t.Fatalf("write descriptor: %v", err)
+	}
+
+	cases := []struct {
+		name string
+		opts *sourceOpts
+		args []string
+		want string
+	}{
+		{
+			name: "reflection and a server stream",
+			opts: &sourceOpts{
+				addr:       "api.example.com:443",
+				method:     "example.deploy.v1.Deployments/WatchRollout",
+				mode:       "stream",
+				request:    `{"rollout_id":"r-4821"}`,
+				reflection: true,
+				useTLS:     true,
+				token:      "literal:grpc-secret",
+			},
+			want: "grpc:api.example.com:443/example.deploy.v1.Deployments/WatchRollout",
+		},
+		{
+			name: "descriptor file and a polled unary method",
+			opts: &sourceOpts{
+				method: "example.deploy.v1.Deployments/GetRollout",
+				mode:   "poll",
+				proto:  descriptor,
+			},
+			args: []string{"127.0.0.1:50051"},
+			want: "grpc:127.0.0.1:50051/example.deploy.v1.Deployments/GetRollout",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			src := reachConstructor(t, "grpc", &runFlags{jq: `.state == "DONE"`}, tc.opts, tc.args...)
+			if got := src.Identity(); got != tc.want {
+				t.Errorf("Identity() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestGitHubSubcommandReachesTheSourceConstructor covers the per-PR events,
+// which need --pr, and the repository-wide ones, which refuse it.
+func TestGitHubSubcommandReachesTheSourceConstructor(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name string
+		opts *sourceOpts
+		args []string
+		want string
+	}{
+		{
+			name: "checks on a pull request",
+			opts: &sourceOpts{repo: "acme/web", event: "checks", pr: 4821, transport: "rest", token: "literal:gh-secret"},
+			want: "github:checks:acme/web#4821",
+		},
+		{
+			name: "reviews, with the repo as the positional argument",
+			opts: &sourceOpts{event: "review", pr: 4821},
+			args: []string{"acme/web"},
+			want: "github:review:acme/web#4821",
+		},
+		{
+			name: "workflow runs, restricted to one workflow",
+			opts: &sourceOpts{repo: "acme/web", event: "workflow-run", workflow: "ci.yml", transport: "gh"},
+			want: "github:workflow-run:acme/web",
+		},
+		{
+			name: "releases",
+			opts: &sourceOpts{repo: "acme/web", event: "release"},
+			want: "github:release:acme/web",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			src := reachConstructor(t, "github", &runFlags{}, tc.opts, tc.args...)
+			if got := src.Identity(); got != tc.want {
+				t.Errorf("Identity() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestConfigEnumsMatchTheSourcePackages guards the value lists internal/config
+// validates against. That package may not import a source — resolution and the
+// config surface stay independent — so the lists are duplicated there, and
+// this is the test that keeps the duplicates honest.
+func TestConfigEnumsMatchTheSourcePackages(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		got  []string
+		want []string
+	}{
+		{
+			name: "grpc modes",
+			got:  config.GRPCModes,
+			want: []string{string(grpcsrc.ModeAuto), string(grpcsrc.ModeStream), string(grpcsrc.ModePoll)},
+		},
+		{
+			name: "github events",
+			got:  config.GitHubEvents,
+			want: []string{
+				string(ghsrc.EventChecks), string(ghsrc.EventReview), string(ghsrc.EventComment),
+				string(ghsrc.EventWorkflowRun), string(ghsrc.EventRelease),
+			},
+		},
+		{
+			name: "github transports",
+			got:  config.GitHubTransports,
+			want: []string{string(ghsrc.TransportAuto), string(ghsrc.TransportGH), string(ghsrc.TransportREST)},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if strings.Join(tc.got, ",") != strings.Join(tc.want, ",") {
+				t.Errorf("config has %v, the source package has %v", tc.got, tc.want)
 			}
 		})
 	}
