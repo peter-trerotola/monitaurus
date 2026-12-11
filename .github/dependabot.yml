@@ -10,6 +10,19 @@ updates:
       prefix: "chore(deps)"
     labels:
       - dependencies
+    # These releases set `go 1.26` in their own go.mod, which this module
+    # (go 1.25.4, built with GOTOOLCHAIN=local) cannot satisfy: every job
+    # fails at "go.mod requires go >= 1.26". Drop the entry for a dependency
+    # once this module's go directive moves past 1.26.
+    ignore:
+      - dependency-name: github.com/coder/websocket
+        versions: [">= 1.8.16"]
+      - dependency-name: github.com/PuerkitoBio/goquery
+        versions: [">= 1.14.0"]
+      - dependency-name: google.golang.org/grpc
+        versions: [">= 1.85.0"]
+      - dependency-name: github.com/slack-go/slack
+        versions: [">= 0.36.0"]
 
   - package-ecosystem: github-actions
     directory: "/"
