@@ -279,7 +279,7 @@ func TestSecretHeuristicRejectsLiterals(t *testing.T) {
 	literals := []string{
 		"ghp_AbCdEf0123456789AbCdEf0123456789",
 		"github_pat_11ABCDEFG0aBcDeFgHiJkLmNoP",
-		"xoxb-123456789012-abcdefghijklmnop",
+		"xoxb-notarealtoken-abcdefghijklmnop",
 		"sk-proj-AbCdEf0123456789AbCdEf01",
 		"Zk3Qp9vXbN2mLr7TyW4sCd8HgFj6Ae0U",
 	}

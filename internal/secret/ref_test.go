@@ -422,7 +422,7 @@ func TestLooksLikeLiteralSecret(t *testing.T) {
 		{"MONITAURUS_GITHUB_TOKEN", false},
 		{"ghp_16CharactersOK", true},
 		{"github_pat_11ABCDEFG0abcdefg", true},
-		{"xoxb-123456789012-abcdefghijkl", true},
+		{"xoxb-notarealtoken-abcdefghijkl", true},
 		{"sk-aBcDeFgHiJkLmNoPqRsT", true},
 		{"AKIAIOSFODNN7EXAMPLE", true},
 		{"glpat-xxxxxxxxxxxxxxxxxxxx", true},
