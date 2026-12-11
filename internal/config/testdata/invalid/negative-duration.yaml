@@ -1,0 +1,6 @@
+defaults:
+  interval: -5s
+conditions:
+  ci:
+    source: file
+    path: /tmp/x

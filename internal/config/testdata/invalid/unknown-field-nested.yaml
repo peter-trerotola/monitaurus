@@ -1,0 +1,10 @@
+version: 1
+defaults:
+  intervall: 10s
+conditions:
+  ci:
+    source: http
+    url: https://example.com/
+    regex: ok
+    extras:
+      deep: 1

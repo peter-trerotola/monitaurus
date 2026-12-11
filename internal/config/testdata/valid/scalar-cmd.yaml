@@ -1,0 +1,5 @@
+conditions:
+  build:
+    source: exec
+    cmd: make -q build
+    regex: "ok"

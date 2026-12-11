@@ -1,0 +1,4 @@
+conditions:
+  wait:
+    source: file
+    path: /tmp/ready

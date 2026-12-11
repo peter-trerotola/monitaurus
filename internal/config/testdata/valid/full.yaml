@@ -1,0 +1,72 @@
+# Every source kind, exercised once.
+version: 1
+defaults:
+  mode: all
+  timeout: 15m
+  interval: 10s
+  debounce: 250ms
+  keepalive: 30s
+  max_payload: 1048576
+
+conditions:
+  ci-green:
+    source: http
+    url: https://api.example.com/runs/42
+    method: GET
+    headers:
+      Accept: application/vnd.github+json
+      Authorization: Bearer {{env:GITHUB_TOKEN}}
+    jq: .conclusion == "success"
+    status: 2xx
+    extract:
+      sha: .head_sha
+    interval: 5s
+
+  artifact:
+    source: file
+    path: ./dist/app.tar.gz
+
+  tarballs:
+    source: file
+    path: ./dist
+    glob: "*.tar.gz"
+
+  migration-done:
+    source: exec
+    cmd: [psql, -tAc, "select done from migrations limit 1"]
+    regex: "^t$"
+    interval: 2s
+
+  deploy-stream:
+    source: sse
+    url: https://deploy.example.com/events
+    token: env:DEPLOY_TOKEN
+
+  ticker:
+    source: ws
+    url: wss://stream.example.com/socket
+    send: '{"subscribe":"deploys"}'
+    headers:
+      Authorization: env:WS_TOKEN
+
+  health:
+    source: grpc
+    addr: service.internal:8443
+    method: grpc.health.v1.Health/Check
+    proto: ./api/health.proto
+    send: '{"service":"api"}'
+    jq: .status == "SERVING"
+
+  release-note:
+    source: slack
+    channel: "#releases"
+    token: keychain:slack
+    regex: "shipped v[0-9]+"
+
+  tag-pushed:
+    source: github
+    repo: petertrerotola/monitaurus
+    token: file:/run/secrets/gh
+    jq: .ref == "refs/tags/v1.0.0"
+    negate: false
+    timeout: 1h

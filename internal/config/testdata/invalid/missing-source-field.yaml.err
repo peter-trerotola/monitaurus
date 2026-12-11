@@ -1,0 +1,4 @@
+3 problems in config:
+  conditions.build.cmd: source "exec" requires cmd
+  conditions.ci.url: source "http" requires url
+  conditions.rpc.method: source "grpc" requires method

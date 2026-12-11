@@ -1,0 +1,3 @@
+2 problems in config:
+  conditions.-leading-dash: invalid condition name "-leading-dash": use letters, digits, '-', '_' and '.', starting with a letter or digit
+  conditions.has space: invalid condition name "has space": use letters, digits, '-', '_' and '.', starting with a letter or digit

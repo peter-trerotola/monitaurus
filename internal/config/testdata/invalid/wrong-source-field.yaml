@@ -1,0 +1,6 @@
+conditions:
+  ci:
+    source: file
+    path: /tmp/x
+    url: https://example.com/
+    channel: "#ops"

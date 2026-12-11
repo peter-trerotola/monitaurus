@@ -1,0 +1,1 @@
+defaults.interval: invalid duration "10 secs": want a value like "30s", "5m" or "1h30m"

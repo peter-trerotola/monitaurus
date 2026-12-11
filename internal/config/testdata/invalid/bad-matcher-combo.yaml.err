@@ -1,0 +1,1 @@
+conditions.ci: a condition may use only one of regex, jq, css, jsonpath, glob, got regex and jq

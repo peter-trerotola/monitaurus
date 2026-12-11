@@ -1,70 +1,1256 @@
-// Package config turns user input — command-line flags and YAML config files
-// — into the [engine.Options] a run needs.
+// Package config turns user input — command-line flags and configuration
+// files — into the declarative description of a run: a named set of
+// conditions plus run-wide defaults.
 //
-// Wave 0 fixes only the shape of the file format and the load path. Flag
-// binding, source construction and matcher construction land in later waves;
-// this package is the single place allowed to know about both the CLI surface
+// A document may be written as YAML or as JSON; the two forms decode to
+// identical structures, so everything here is described in terms of field
+// names rather than a syntax. Decoding is strict: an unrecognised key is an
+// error that names the key's full path, because a typo in a condition name or
+// a matcher key would otherwise silently change what a run waits for.
+//
+// This package is the single place allowed to know about both the CLI surface
 // and the engine, which is why nothing else may import it.
 package config
 
 import (
+	"encoding/json"
 	"fmt"
+	"math"
 	"os"
+	"path/filepath"
+	"reflect"
+	"sort"
+	"strconv"
+	"strings"
 	"time"
+	"unicode"
 
 	"gopkg.in/yaml.v3"
 )
 
+// Version is the config schema version this package understands. A document
+// may omit it; if it is present it must equal this value.
+const Version = 1
+
 // File is the on-disk configuration format: a named set of conditions plus
 // run-wide defaults. Fields are additive, like the event schema.
 type File struct {
-	// Version is the config schema version.
-	Version int `yaml:"version"`
+	// Version is the config schema version. Zero means unspecified.
+	Version int `yaml:"version" json:"version"`
 	// Defaults applies to every condition that does not override it.
-	Defaults Defaults `yaml:"defaults"`
+	Defaults Defaults `yaml:"defaults" json:"defaults"`
 	// Conditions are the declared waits, keyed by name.
-	Conditions map[string]Condition `yaml:"conditions"`
+	Conditions map[string]Condition `yaml:"conditions" json:"conditions"`
 }
 
-// Defaults holds run-wide settings.
+// Defaults holds run-wide settings. Every duration is written the way
+// [time.ParseDuration] reads it ("10s", "2m30s"); a bare number is read as
+// seconds.
 type Defaults struct {
+	// Mode is "any" or "all": whether a run ends on the first condition
+	// that matches or waits for every one. Empty means "all".
+	Mode string `yaml:"mode" json:"mode"`
 	// Timeout bounds a run. Zero means wait forever.
-	Timeout time.Duration `yaml:"timeout"`
-	// Mode is "any" or "all".
-	Mode string `yaml:"mode"`
+	Timeout Duration `yaml:"timeout" json:"timeout"`
 	// Interval is the default poll interval for sources that poll.
-	Interval time.Duration `yaml:"interval"`
+	Interval Duration `yaml:"interval" json:"interval"`
+	// Debounce is how long a match must hold before it is reported, so
+	// that a file written in two chunks fires once.
+	Debounce Duration `yaml:"debounce" json:"debounce"`
+	// Keepalive is the idle period after which a streaming source is
+	// considered dead and reconnected. Zero disables the check.
+	Keepalive Duration `yaml:"keepalive" json:"keepalive"`
+	// MaxPayload caps the bytes read from one observation. Zero means the
+	// source's own default.
+	MaxPayload int64 `yaml:"max_payload" json:"max_payload"`
 }
 
-// Condition is one declared wait. The source and matcher fields are
-// intentionally loose for now: later waves add typed variants without breaking
-// documents written against this shape.
+// Condition is one declared wait: where to look, and what about it counts as
+// done.
+//
+// A condition names exactly one source in [Condition.Source] and carries only
+// the fields that source understands — see [Sources]. Setting a field that
+// belongs to a different source kind is an error rather than a silently
+// ignored key, since it almost always means the source field was mistyped.
 type Condition struct {
-	// Source names the source kind, such as "http" or "file".
-	Source string `yaml:"source"`
-	// Target is what to observe within that source.
-	Target string `yaml:"target"`
-	// Match holds matcher declarations, keyed by matcher kind.
-	Match map[string]string `yaml:"match"`
-	// Interval overrides the default poll interval.
-	Interval time.Duration `yaml:"interval"`
+	// Source names the source kind: one of [Sources].
+	Source string `yaml:"source" json:"source"`
+
+	// URL is the endpoint for the http, sse and ws sources.
+	URL string `yaml:"url" json:"url"`
+	// Path is the file or directory the file source watches.
+	Path string `yaml:"path" json:"path"`
+	// Cmd is the command the exec source runs. It may be written as a
+	// single string or as a list of arguments.
+	Cmd Strings `yaml:"cmd" json:"cmd"`
+	// Addr is the host:port the grpc source dials.
+	Addr string `yaml:"addr" json:"addr"`
+	// Method is the HTTP method for the http source, or the fully
+	// qualified method for the grpc source.
+	Method string `yaml:"method" json:"method"`
+	// Channel is the Slack channel the slack source reads.
+	Channel string `yaml:"channel" json:"channel"`
+	// Repo is the "owner/name" the github source watches.
+	Repo string `yaml:"repo" json:"repo"`
+	// Headers are request headers for the http, sse, ws and grpc sources.
+	// Credential-carrying values must be references, not literals.
+	Headers map[string]string `yaml:"headers" json:"headers"`
+	// Send is the body to send: an HTTP request body, a WebSocket
+	// subscription frame, or a gRPC request message.
+	Send string `yaml:"send" json:"send"`
+	// Proto is the path to the descriptor the grpc source reflects over.
+	Proto string `yaml:"proto" json:"proto"`
+	// Token is the credential this source authenticates with. It must be a
+	// credential reference or a template, never a literal secret.
+	Token string `yaml:"token" json:"token"`
+
+	// Regex matches the observation body against a regular expression.
+	Regex string `yaml:"regex" json:"regex"`
+	// JQ matches the body against a jq expression that must yield true.
+	JQ string `yaml:"jq" json:"jq"`
+	// CSS matches the body against a CSS selector that must select a node.
+	CSS string `yaml:"css" json:"css"`
+	// JSONPath matches the body against a JSONPath expression.
+	JSONPath string `yaml:"jsonpath" json:"jsonpath"`
+	// Glob matches an observed path against a glob pattern.
+	Glob string `yaml:"glob" json:"glob"`
+	// Status matches an HTTP status: "200", "2xx", or "200-204".
+	Status string `yaml:"status" json:"status"`
+	// Negate inverts the verdict of the matchers above.
+	Negate bool `yaml:"negate" json:"negate"`
+	// Extract names capture expressions whose results are attached to the
+	// emitted event, keyed by the name to attach them under.
+	Extract map[string]string `yaml:"extract" json:"extract"`
+
+	// Interval overrides [Defaults.Interval] for this condition.
+	Interval Duration `yaml:"interval" json:"interval"`
+	// Timeout overrides [Defaults.Timeout] for this condition.
+	Timeout Duration `yaml:"timeout" json:"timeout"`
 }
 
-// Load reads and parses a configuration file.
+// Sources lists the source kinds a condition may name, in a stable order so
+// that error messages read the same every time.
+var Sources = []string{"http", "file", "exec", "sse", "ws", "grpc", "slack", "github"}
+
+// Matchers lists the body matcher fields, in a stable order. At most one may
+// be set on a condition; [Condition.Status] is not in this list because it
+// examines response metadata and so may accompany any of them.
+var Matchers = []string{"regex", "jq", "css", "jsonpath", "glob"}
+
+// spec describes what one source kind requires and accepts.
+type spec struct {
+	// require are the fields that must be set.
+	require []string
+	// accept are the additional source fields that may be set.
+	accept []string
+	// matchers are the body matchers that make sense for this source.
+	matchers []string
+	// discrete reports whether an observation is itself the event, so
+	// that a matcher is optional: a file changed, a stream delivered a
+	// frame.
+	discrete bool
+}
+
+// specs is the per-source field contract. Beyond what is listed here every
+// source also accepts "negate", "extract", "interval" and "timeout".
+var specs = map[string]spec{
+	"http":   {require: []string{"url"}, accept: []string{"method", "headers", "send", "token"}, matchers: []string{"regex", "jq", "css", "jsonpath"}},
+	"file":   {require: []string{"path"}, matchers: []string{"regex", "jq", "jsonpath", "glob"}, discrete: true},
+	"exec":   {require: []string{"cmd"}, matchers: []string{"regex", "jq", "jsonpath"}},
+	"sse":    {require: []string{"url"}, accept: []string{"headers", "token"}, matchers: []string{"regex", "jq", "jsonpath"}, discrete: true},
+	"ws":     {require: []string{"url"}, accept: []string{"headers", "send", "token"}, matchers: []string{"regex", "jq", "jsonpath"}, discrete: true},
+	"grpc":   {require: []string{"addr", "method"}, accept: []string{"headers", "send", "proto", "token"}, matchers: []string{"regex", "jq", "jsonpath"}},
+	"slack":  {require: []string{"channel"}, accept: []string{"token"}, matchers: []string{"regex", "jq", "jsonpath"}},
+	"github": {require: []string{"repo"}, accept: []string{"method", "token"}, matchers: []string{"regex", "jq", "jsonpath"}},
+}
+
+// statusSources are the sources whose observations carry an HTTP status, and
+// so may use the "status" matcher.
+var statusSources = map[string]bool{"http": true, "github": true}
+
+// Duration is a [time.Duration] that reads and writes as a duration string.
+//
+// encoding/json has no duration syntax and yaml.v3's differs from it, so both
+// forms go through [time.ParseDuration] here. That is what makes a YAML
+// document and its JSON translation decode to the same struct.
+type Duration time.Duration
+
+// Duration returns d as a [time.Duration].
+func (d Duration) Duration() time.Duration { return time.Duration(d) }
+
+// String implements [fmt.Stringer].
+func (d Duration) String() string { return time.Duration(d).String() }
+
+// parseDuration reads a duration from the text a document carried. A bare
+// number is read as seconds, which is what someone writing "interval: 5"
+// means.
+func parseDuration(s string) (Duration, error) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return 0, nil
+	}
+	if n, err := strconv.ParseFloat(s, 64); err == nil {
+		if math.IsNaN(n) || math.IsInf(n, 0) {
+			return 0, fmt.Errorf("invalid duration %q", s)
+		}
+		return Duration(float64(time.Second) * n), nil
+	}
+	v, err := time.ParseDuration(s)
+	if err != nil {
+		return 0, fmt.Errorf("invalid duration %q: want a value like \"30s\", \"5m\" or \"1h30m\"", s)
+	}
+	return Duration(v), nil
+}
+
+// UnmarshalYAML implements [yaml.Unmarshaler].
+func (d *Duration) UnmarshalYAML(node *yaml.Node) error {
+	if node.Kind != yaml.ScalarNode {
+		return fmt.Errorf("want a duration string, got %s", kindName(node.Kind))
+	}
+	v, err := parseDuration(node.Value)
+	if err != nil {
+		return err
+	}
+	*d = v
+	return nil
+}
+
+// UnmarshalJSON implements [json.Unmarshaler].
+func (d *Duration) UnmarshalJSON(raw []byte) error {
+	var s string
+	if err := json.Unmarshal(raw, &s); err == nil {
+		v, err := parseDuration(s)
+		if err != nil {
+			return err
+		}
+		*d = v
+		return nil
+	}
+	var n float64
+	if err := json.Unmarshal(raw, &n); err != nil {
+		return fmt.Errorf("want a duration string, got %s", string(raw))
+	}
+	*d = Duration(float64(time.Second) * n)
+	return nil
+}
+
+// MarshalYAML implements [yaml.Marshaler].
+func (d Duration) MarshalYAML() (any, error) { return d.String(), nil }
+
+// MarshalJSON implements [json.Marshaler].
+func (d Duration) MarshalJSON() ([]byte, error) { return json.Marshal(d.String()) }
+
+// Strings is a list of strings that may also be written as a single string,
+// so that a command reads as either `cmd: make build` or
+// `cmd: [make, build]`.
+type Strings []string
+
+// UnmarshalYAML implements [yaml.Unmarshaler].
+func (s *Strings) UnmarshalYAML(node *yaml.Node) error {
+	switch node.Kind {
+	case yaml.ScalarNode:
+		if node.Value == "" || node.Tag == "!!null" {
+			*s = nil
+			return nil
+		}
+		*s = Strings{node.Value}
+		return nil
+	case yaml.SequenceNode:
+		var list []string
+		if err := node.Decode(&list); err != nil {
+			return err
+		}
+		*s = list
+		return nil
+	default:
+		return fmt.Errorf("want a string or a list of strings, got %s", kindName(node.Kind))
+	}
+}
+
+// UnmarshalJSON implements [json.Unmarshaler].
+func (s *Strings) UnmarshalJSON(raw []byte) error {
+	if string(raw) == "null" {
+		*s = nil
+		return nil
+	}
+	var one string
+	if err := json.Unmarshal(raw, &one); err == nil {
+		if one == "" {
+			*s = nil
+		} else {
+			*s = Strings{one}
+		}
+		return nil
+	}
+	var list []string
+	if err := json.Unmarshal(raw, &list); err != nil {
+		return fmt.Errorf("want a string or a list of strings, got %s", string(raw))
+	}
+	*s = list
+	return nil
+}
+
+func kindName(k yaml.Kind) string {
+	switch k {
+	case yaml.DocumentNode:
+		return "a document"
+	case yaml.SequenceNode:
+		return "a list"
+	case yaml.MappingNode:
+		return "a mapping"
+	case yaml.AliasNode:
+		return "an alias"
+	default:
+		return "a scalar"
+	}
+}
+
+// Format is a configuration file syntax.
+type Format int
+
+// The supported syntaxes. [FormatAuto] asks for detection from the file name,
+// then from the content.
+const (
+	FormatAuto Format = iota
+	FormatYAML
+	FormatJSON
+)
+
+// String implements [fmt.Stringer].
+func (f Format) String() string {
+	switch f {
+	case FormatYAML:
+		return "yaml"
+	case FormatJSON:
+		return "json"
+	default:
+		return "auto"
+	}
+}
+
+// Error is one problem with one place in a configuration document. Path is
+// the dotted path to the offending field, such as
+// "conditions.ci-green.interval".
+type Error struct {
+	// Path is the dotted field path, empty for a document-wide problem.
+	Path string
+	// Msg says what is wrong, in terms the author can act on.
+	Msg string
+}
+
+// Error implements error.
+func (e *Error) Error() string {
+	if e.Path == "" {
+		return e.Msg
+	}
+	return e.Path + ": " + e.Msg
+}
+
+// ErrorList is every problem found in one document, in sorted path order.
+// Reporting all of them at once means fixing a config is one pass, not one
+// round trip per typo.
+type ErrorList []*Error
+
+// Error implements error.
+func (l ErrorList) Error() string {
+	switch len(l) {
+	case 0:
+		return "no error"
+	case 1:
+		return l[0].Error()
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%d problems in config:", len(l))
+	for _, e := range l {
+		b.WriteString("\n  ")
+		b.WriteString(e.Error())
+	}
+	return b.String()
+}
+
+// err returns the list as an error, nil when it is empty, so that callers
+// never return a non-nil error holding an empty list.
+func (l ErrorList) err() error {
+	if len(l) == 0 {
+		return nil
+	}
+	return l
+}
+
+func (l *ErrorList) addf(path, format string, args ...any) {
+	*l = append(*l, &Error{Path: path, Msg: fmt.Sprintf(format, args...)})
+}
+
+// sortByPath orders the list by field path, so that two runs over the same
+// document report the same thing — map iteration order would not.
+func (l ErrorList) sortByPath() {
+	sort.SliceStable(l, func(i, j int) bool {
+		if l[i].Path != l[j].Path {
+			return l[i].Path < l[j].Path
+		}
+		return l[i].Msg < l[j].Msg
+	})
+}
+
+// Load reads, parses and validates the configuration file at path. The syntax
+// is taken from the file extension where there is one, and sniffed from the
+// content otherwise.
 func Load(path string) (*File, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("read config: %w", err)
 	}
-	return Parse(raw)
+	f, err := ParseFile(path, raw)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return f, nil
 }
 
-// Parse parses configuration from raw YAML. Unknown fields are rejected, so a
-// typo in a key is reported rather than silently ignored.
-func Parse(raw []byte) (*File, error) {
+// ParseFile parses a document whose file name is known, using the extension
+// to pick the syntax.
+func ParseFile(name string, raw []byte) (*File, error) {
+	return ParseAs(raw, formatForName(name))
+}
+
+// Parse parses a document of unknown syntax, detecting YAML or JSON from the
+// content.
+func Parse(raw []byte) (*File, error) { return ParseAs(raw, FormatAuto) }
+
+// ParseAs parses a document in the given syntax, rejecting unknown fields and
+// then validating the result. On success every condition has its effective
+// interval and timeout filled in from [File.Defaults].
+func ParseAs(raw []byte, format Format) (*File, error) {
+	if format == FormatAuto {
+		format = sniff(raw)
+	}
+
+	// The document is read twice: once as a plain tree to check its keys
+	// against the schema, and once into File. Checking the tree rather
+	// than relying on each decoder's strict mode is what keeps the YAML
+	// and JSON forms reporting the same paths in the same words.
+	tree, err := decodeTree(raw, format)
+	if err != nil {
+		return nil, err
+	}
+
+	var errs ErrorList
+	checkKeys(tree, reflect.TypeOf(File{}), "", &errs)
+	errs.sortByPath()
+	if err := errs.err(); err != nil {
+		return nil, err
+	}
+
+	f, err := decodeFile(raw, format)
+	if err != nil {
+		return nil, err
+	}
+	if err := f.Validate(); err != nil {
+		return nil, err
+	}
+	f.ApplyDefaults()
+	return f, nil
+}
+
+func formatForName(name string) Format {
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".json":
+		return FormatJSON
+	case ".yaml", ".yml":
+		return FormatYAML
+	default:
+		return FormatAuto
+	}
+}
+
+// sniff guesses the syntax from the first meaningful line. JSON is a subset
+// of YAML, so guessing YAML for a JSON document would still parse — but the
+// JSON decoder's messages are better for JSON, so it is worth asking.
+func sniff(raw []byte) Format {
+	for _, line := range strings.Split(string(raw), "\n") {
+		t := strings.TrimSpace(line)
+		if t == "" || strings.HasPrefix(t, "#") {
+			continue
+		}
+		if strings.HasPrefix(t, "{") || strings.HasPrefix(t, "[") {
+			return FormatJSON
+		}
+		return FormatYAML
+	}
+	return FormatYAML
+}
+
+func blank(raw []byte) bool { return strings.TrimSpace(string(raw)) == "" }
+
+func decodeTree(raw []byte, format Format) (any, error) {
+	var tree any
+	if format == FormatJSON {
+		if blank(raw) {
+			return nil, nil
+		}
+		if err := json.Unmarshal(raw, &tree); err != nil {
+			return nil, fmt.Errorf("parse json config: %w", err)
+		}
+		return tree, nil
+	}
+	if err := yaml.Unmarshal(raw, &tree); err != nil {
+		return nil, fmt.Errorf("parse yaml config: %w", err)
+	}
+	return tree, nil
+}
+
+func decodeFile(raw []byte, format Format) (*File, error) {
 	var f File
+	if format == FormatJSON {
+		if blank(raw) {
+			return &f, nil
+		}
+		if err := json.Unmarshal(raw, &f); err != nil {
+			return nil, fmt.Errorf("parse json config: %w", err)
+		}
+		return &f, nil
+	}
 	if err := yaml.Unmarshal(raw, &f); err != nil {
-		return nil, fmt.Errorf("parse config: %w", err)
+		return nil, fmt.Errorf("parse yaml config: %w", err)
 	}
 	return &f, nil
+}
+
+// checkKeys walks a decoded document against the shape of t and records every
+// key that has nowhere to go, naming its full path.
+func checkKeys(node any, t reflect.Type, path string, errs *ErrorList) {
+	if node == nil {
+		return
+	}
+	switch t.Kind() {
+	case reflect.Struct:
+		m, ok := node.(map[string]any)
+		if !ok {
+			errs.addf(path, "want a mapping, got %s", treeKind(node))
+			return
+		}
+		fields := yamlFields(t)
+		for _, key := range sortedKeys(m) {
+			ft, known := fields[key]
+			if !known {
+				errs.addf(join(path, key), "unknown field; %s accepts %s",
+					describe(t), strings.Join(sortedNames(fields), ", "))
+				continue
+			}
+			checkKeys(m[key], ft, join(path, key), errs)
+		}
+	case reflect.Map:
+		m, ok := node.(map[string]any)
+		if !ok {
+			errs.addf(path, "want a mapping, got %s", treeKind(node))
+			return
+		}
+		if t.Elem().Kind() != reflect.Struct {
+			return // map[string]string and friends: any key is legal
+		}
+		for _, key := range sortedKeys(m) {
+			checkKeys(m[key], t.Elem(), join(path, key), errs)
+		}
+	default:
+		// A duration is checked here rather than left to its
+		// unmarshaller, which has no idea which field it is decoding:
+		// "invalid duration" is only actionable with the path in
+		// front of it.
+		if t == durationType {
+			checkDurationNode(node, path, errs)
+		}
+	}
+}
+
+var durationType = reflect.TypeOf(Duration(0))
+
+// checkDurationNode validates one duration scalar from the generic tree. The
+// two decoders hand over different Go types for the same document — a YAML
+// "10s" is a string, a JSON 10 is a float64 — so everything is normalised
+// back to text and read by the one parser.
+func checkDurationNode(node any, path string, errs *ErrorList) {
+	var text string
+	switch v := node.(type) {
+	case string:
+		text = v
+	case int:
+		text = strconv.Itoa(v)
+	case int64:
+		text = strconv.FormatInt(v, 10)
+	case float64:
+		text = strconv.FormatFloat(v, 'f', -1, 64)
+	case bool:
+		errs.addf(path, "want a duration like \"30s\", got %t", v)
+		return
+	default:
+		errs.addf(path, "want a duration like \"30s\", got %s", treeKind(node))
+		return
+	}
+	if _, err := parseDuration(text); err != nil {
+		errs.addf(path, "%v", err)
+	}
+}
+
+// yamlFields maps a struct's yaml key names to their field types. Duration
+// and Strings come back as a named integer and a slice, which the kind switch
+// in checkKeys already treats as leaves.
+func yamlFields(t reflect.Type) map[string]reflect.Type {
+	out := make(map[string]reflect.Type, t.NumField())
+	for i := range t.NumField() {
+		f := t.Field(i)
+		name, _, _ := strings.Cut(f.Tag.Get("yaml"), ",")
+		if name == "" || name == "-" {
+			continue
+		}
+		out[name] = f.Type
+	}
+	return out
+}
+
+func sortedNames[V any](m map[string]V) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func sortedKeys(m map[string]any) []string { return sortedNames(m) }
+
+func describe(t reflect.Type) string {
+	switch t.Name() {
+	case "File":
+		return "a config document"
+	case "Defaults":
+		return "defaults"
+	case "Condition":
+		return "a condition"
+	default:
+		return t.Name()
+	}
+}
+
+func treeKind(node any) string {
+	switch node.(type) {
+	case map[string]any:
+		return "a mapping"
+	case []any:
+		return "a list"
+	default:
+		return "a scalar"
+	}
+}
+
+func join(path, key string) string {
+	if path == "" {
+		return key
+	}
+	return path + "." + key
+}
+
+// conditionFields is every yaml key a Condition declares, computed once.
+var conditionFields = sortedNames(yamlFields(reflect.TypeOf(Condition{})))
+
+// Validate reports every rule the document breaks. It does not modify the
+// document; see [File.ApplyDefaults].
+func (f *File) Validate() error {
+	var errs ErrorList
+
+	if f.Version != 0 && f.Version != Version {
+		errs.addf("version", "unsupported config version %d; this build understands %d", f.Version, Version)
+	}
+	switch f.Defaults.Mode {
+	case "", "any", "all":
+	default:
+		errs.addf("defaults.mode", "want \"any\" or \"all\", got %q", f.Defaults.Mode)
+	}
+	for _, d := range []struct {
+		name string
+		val  Duration
+	}{
+		{"defaults.timeout", f.Defaults.Timeout},
+		{"defaults.interval", f.Defaults.Interval},
+		{"defaults.debounce", f.Defaults.Debounce},
+		{"defaults.keepalive", f.Defaults.Keepalive},
+	} {
+		if d.val < 0 {
+			errs.addf(d.name, "must not be negative, got %s", d.val)
+		}
+	}
+	if f.Defaults.MaxPayload < 0 {
+		errs.addf("defaults.max_payload", "must not be negative, got %d", f.Defaults.MaxPayload)
+	}
+	if len(f.Conditions) == 0 {
+		errs.addf("conditions", "a config must declare at least one condition")
+	}
+
+	for _, name := range sortedNames(f.Conditions) {
+		f.Conditions[name].validate(join("conditions", name), name, &errs)
+	}
+
+	errs.sortByPath()
+	return errs.err()
+}
+
+// set reports which of a condition's optional fields are filled in.
+func (c Condition) set() map[string]bool {
+	return map[string]bool{
+		"url":      c.URL != "",
+		"path":     c.Path != "",
+		"cmd":      len(c.Cmd) > 0,
+		"addr":     c.Addr != "",
+		"method":   c.Method != "",
+		"channel":  c.Channel != "",
+		"repo":     c.Repo != "",
+		"headers":  len(c.Headers) > 0,
+		"send":     c.Send != "",
+		"proto":    c.Proto != "",
+		"token":    c.Token != "",
+		"regex":    c.Regex != "",
+		"jq":       c.JQ != "",
+		"css":      c.CSS != "",
+		"jsonpath": c.JSONPath != "",
+		"glob":     c.Glob != "",
+		"status":   c.Status != "",
+	}
+}
+
+func (c Condition) matcher(name string) string {
+	switch name {
+	case "regex":
+		return c.Regex
+	case "jq":
+		return c.JQ
+	case "css":
+		return c.CSS
+	case "jsonpath":
+		return c.JSONPath
+	case "glob":
+		return c.Glob
+	default:
+		return ""
+	}
+}
+
+// nameOK is the condition-name rule: a name appears in event output and in
+// shell-visible reporting, so it keeps an identifier-ish shape.
+func nameOK(name string) bool {
+	if name == "" {
+		return false
+	}
+	for i, r := range name {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+		case (r == '-' || r == '_' || r == '.') && i > 0:
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func (c Condition) validate(path, name string, errs *ErrorList) {
+	if !nameOK(name) {
+		errs.addf(path, "invalid condition name %q: use letters, digits, '-', '_' and '.', starting with a letter or digit", name)
+	}
+
+	if c.Source == "" {
+		errs.addf(join(path, "source"), "every condition needs a source; one of %s", strings.Join(Sources, ", "))
+		return
+	}
+	sp, ok := specs[c.Source]
+	if !ok {
+		errs.addf(join(path, "source"), "unknown source %q; want one of %s", c.Source, strings.Join(Sources, ", "))
+		return
+	}
+
+	set := c.set()
+
+	// Exactly one source per condition: the declared kind, and no field
+	// belonging to a different kind.
+	allowed := map[string]bool{}
+	for _, k := range sp.require {
+		allowed[k] = true
+	}
+	for _, k := range sp.accept {
+		allowed[k] = true
+	}
+	for _, k := range sp.matchers {
+		allowed[k] = true
+	}
+	if statusSources[c.Source] {
+		allowed["status"] = true
+	}
+	for _, k := range sp.require {
+		if !set[k] {
+			errs.addf(join(path, k), "source %q requires %s", c.Source, k)
+		}
+	}
+	for _, k := range conditionFields {
+		if set[k] && !allowed[k] {
+			errs.addf(join(path, k), "%s is not a field of source %q; %s accepts %s",
+				k, c.Source, c.Source, strings.Join(sourceFields(c.Source), ", "))
+		}
+	}
+
+	// Matcher combinations.
+	var chosen []string
+	for _, m := range Matchers {
+		if set[m] && allowed[m] {
+			chosen = append(chosen, m)
+		}
+	}
+	if len(chosen) > 1 {
+		errs.addf(path, "a condition may use only one of %s, got %s",
+			strings.Join(Matchers, ", "), strings.Join(chosen, " and "))
+	}
+	if len(chosen) == 0 && !set["status"] && !sp.discrete {
+		errs.addf(path, "source %q needs a matcher: one of %s", c.Source, strings.Join(sp.matchers, ", "))
+	}
+	if c.Negate && len(chosen) == 0 && !set["status"] {
+		errs.addf(join(path, "negate"), "negate inverts a matcher, but this condition has none")
+	}
+	if len(c.Extract) > 0 && len(chosen) == 0 && !sp.discrete {
+		errs.addf(join(path, "extract"), "extract reads from a matcher, but this condition has none")
+	}
+	for _, k := range sortedNames(c.Extract) {
+		if k == "" {
+			errs.addf(join(path, "extract"), "extract names must not be empty")
+			continue
+		}
+		if strings.TrimSpace(c.Extract[k]) == "" {
+			errs.addf(join(join(path, "extract"), k), "extract expression must not be empty")
+		}
+	}
+	for _, m := range chosen {
+		if strings.TrimSpace(c.matcher(m)) == "" {
+			errs.addf(join(path, m), "matcher must not be blank")
+		}
+	}
+	if set["status"] {
+		if err := checkStatus(c.Status); err != nil {
+			errs.addf(join(path, "status"), "%v", err)
+		}
+	}
+
+	if c.Interval < 0 {
+		errs.addf(join(path, "interval"), "must not be negative, got %s", c.Interval)
+	}
+	if c.Timeout < 0 {
+		errs.addf(join(path, "timeout"), "must not be negative, got %s", c.Timeout)
+	}
+
+	// Credentials.
+	if set["token"] {
+		checkCredential(join(path, "token"), c.Token, errs)
+	}
+	for _, h := range sortedNames(c.Headers) {
+		hp := join(join(path, "headers"), h)
+		v := c.Headers[h]
+		if credentialHeader(h) {
+			checkCredential(hp, v, errs)
+			continue
+		}
+		if looksLikeSecret(v) {
+			errs.addf(hp, "%s", secretAdvice)
+		}
+	}
+	if set["send"] && looksLikeSecret(c.Send) {
+		errs.addf(join(path, "send"), "%s", secretAdvice)
+	}
+	for i, arg := range c.Cmd {
+		if looksLikeSecret(arg) {
+			errs.addf(fmt.Sprintf("%s.cmd[%d]", path, i), "%s", secretAdvice)
+		}
+	}
+}
+
+// sourceFields lists every field a source kind accepts, for an error message
+// that tells the author what they could have written instead.
+func sourceFields(source string) []string {
+	sp := specs[source]
+	seen := map[string]bool{}
+	add := func(keys ...string) {
+		for _, k := range keys {
+			seen[k] = true
+		}
+	}
+	add(sp.require...)
+	add(sp.accept...)
+	add(sp.matchers...)
+	if statusSources[source] {
+		add("status")
+	}
+	add("negate", "extract", "interval", "timeout")
+	return sortedNames(seen)
+}
+
+// checkStatus accepts "200", "2xx" and "200-204", the three shapes an author
+// reaches for.
+func checkStatus(s string) error {
+	want := fmt.Errorf("want an HTTP status like \"200\", \"2xx\" or \"200-204\", got %q", s)
+	code := func(t string) error {
+		n, err := strconv.Atoi(t)
+		if err != nil || n < 100 || n > 599 {
+			return want
+		}
+		return nil
+	}
+	switch {
+	case strings.HasSuffix(strings.ToLower(s), "xx"):
+		if len(s) != 3 || s[0] < '1' || s[0] > '5' {
+			return want
+		}
+		return nil
+	case strings.Contains(s, "-"):
+		lo, hi, _ := strings.Cut(s, "-")
+		if err := code(lo); err != nil {
+			return err
+		}
+		if err := code(hi); err != nil {
+			return err
+		}
+		if lo >= hi {
+			return fmt.Errorf("status range %q must ascend", s)
+		}
+		return nil
+	default:
+		return code(s)
+	}
+}
+
+// --- credential references -------------------------------------------------
+//
+// This package deliberately does not import internal/secret: resolution is a
+// leaf concern that must stay independent of the config surface, and all that
+// is needed here is the shape of a reference, not its value. The scheme list
+// below mirrors the resolver's.
+
+// credentialSchemes are the prefixes that mark a value as a reference to a
+// credential rather than the credential itself.
+var credentialSchemes = []string{"env:", "file:", "cmd:", "keychain:", "keyring:", "stdin:", "literal:"}
+
+// IsCredentialRef reports whether s is a credential reference, such as
+// "env:GITHUB_TOKEN" or "file:/run/secrets/token".
+func IsCredentialRef(s string) bool {
+	s = strings.TrimSpace(s)
+	for _, scheme := range credentialSchemes {
+		if strings.HasPrefix(s, scheme) && len(s) > len(scheme) {
+			return true
+		}
+	}
+	return s == "stdin:"
+}
+
+// IsTemplate reports whether s interpolates something at run time, as in
+// "Bearer {{env:GITHUB_TOKEN}}".
+func IsTemplate(s string) bool {
+	i := strings.Index(s, "{{")
+	return i >= 0 && strings.Contains(s[i+2:], "}}")
+}
+
+// credentialHeader reports whether a header name carries a credential, and so
+// must not hold a literal.
+func credentialHeader(name string) bool {
+	n := strings.ToLower(name)
+	switch n {
+	case "authorization", "proxy-authorization", "cookie", "set-cookie":
+		return true
+	}
+	for _, hint := range []string{"token", "secret", "password", "apikey", "api-key", "auth", "-key", "key-", "signature"} {
+		if strings.Contains(n, hint) {
+			return true
+		}
+	}
+	return false
+}
+
+// secretAdvice is the one message every literal-credential error carries, so
+// the fix is spelled out wherever the problem is found.
+const secretAdvice = "this looks like a literal secret; use a credential reference such as " +
+	"\"env:NAME\", \"file:/path\", \"cmd:...\", \"keychain:NAME\" or \"stdin:\" " +
+	"(or a template like \"Bearer {{env:NAME}}\") so the value never lives in the config file"
+
+// checkCredential requires a credential-position value to be a reference or a
+// template. A literal is an error, not a warning: a config file gets
+// committed, and a committed credential is already leaked.
+func checkCredential(path, value string, errs *ErrorList) {
+	v := strings.TrimSpace(value)
+	if v == "" || IsTemplate(v) {
+		return
+	}
+	// "Bearer env:TOKEN" and plain "env:TOKEN" are both references.
+	fields := strings.Fields(v)
+	if IsCredentialRef(fields[len(fields)-1]) {
+		return
+	}
+	if looksLikeSecret(v) {
+		errs.addf(path, "%s", secretAdvice)
+		return
+	}
+	errs.addf(path, "must be a credential reference (%s) or a template like \"{{env:NAME}}\", not a literal value",
+		strings.Join(credentialSchemes, " "))
+}
+
+// secretPrefixes are provider token prefixes that are never anything else.
+var secretPrefixes = []string{
+	"ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_",
+	"xoxb-", "xoxp-", "xoxa-", "xoxr-", "xoxs-", "xapp-",
+	"sk-", "sk_live_", "sk_test_", "rk_live_", "glpat-", "npm_",
+	"dop_v1_", "shpat_", "AKIA", "ASIA", "AIza", "ya29.",
+}
+
+// looksLikeSecret is a deliberately small heuristic: a value is treated as a
+// literal credential if it carries a known provider prefix, or if it is long,
+// unbroken and high-entropy in the way a generated token is and prose is not.
+//
+// Being a heuristic, it is used only where a false positive is cheap to work
+// around — the author writes "literal:VALUE" and thereby says so on purpose.
+func looksLikeSecret(s string) bool {
+	v := strings.TrimSpace(s)
+	if v == "" || IsCredentialRef(v) || IsTemplate(v) {
+		return false
+	}
+	// "Bearer ghp_..." hides the token behind a scheme word.
+	switch fields := strings.Fields(v); len(fields) {
+	case 1:
+	case 2:
+		v = fields[1]
+	default:
+		return false
+	}
+	for _, p := range secretPrefixes {
+		if strings.HasPrefix(v, p) && len(v) > len(p)+8 {
+			return true
+		}
+	}
+	return highEntropyToken(v)
+}
+
+// highEntropyToken reports whether v has the shape of a generated secret: at
+// least 24 characters from a token alphabet, either long hex or mixed-case
+// with digits, carrying more than 3.2 bits of entropy per character.
+func highEntropyToken(v string) bool {
+	const minLen = 24
+	if len(v) < minLen {
+		return false
+	}
+	var digits, upper, lower int
+	for _, r := range v {
+		switch {
+		case r >= '0' && r <= '9':
+			digits++
+		case r >= 'A' && r <= 'Z':
+			upper++
+		case r >= 'a' && r <= 'z':
+			lower++
+		case r == '-' || r == '_' || r == '+' || r == '=' || r == '.' || r == '~':
+			// Separators and base64 padding: allowed, but they say
+			// nothing either way.
+		default:
+			// Spaces, colons, slashes, punctuation, non-ASCII: a
+			// URL or a sentence, not a token.
+			return false
+		}
+	}
+	if digits == 0 {
+		return false
+	}
+	if isHex(v) {
+		return entropy(v) > 3.2
+	}
+	if upper == 0 || lower == 0 {
+		// Generated tokens mix cases; "build-2024-01-02-final" does
+		// not.
+		return false
+	}
+	return entropy(v) > 3.2
+}
+
+func isHex(v string) bool {
+	for _, r := range v {
+		if !strings.ContainsRune("0123456789abcdef", unicode.ToLower(r)) {
+			return false
+		}
+	}
+	return true
+}
+
+// entropy is the Shannon entropy of s in bits per character.
+func entropy(s string) float64 {
+	counts := map[rune]int{}
+	runes := []rune(s)
+	for _, r := range runes {
+		counts[r]++
+	}
+	n := float64(len(runes))
+	var h float64
+	for _, c := range counts {
+		p := float64(c) / n
+		h -= p * math.Log2(p)
+	}
+	return h
+}
+
+// --- defaults --------------------------------------------------------------
+
+// ApplyDefaults fills each condition's zero interval and timeout from
+// [File.Defaults] and settles the default mode, so that a consumer reads one
+// effective value per condition instead of re-deriving the precedence. A
+// condition's own value always wins; a deliberate zero is indistinguishable
+// from an absent one in this model, and so means "take the default".
+func (f *File) ApplyDefaults() {
+	if f.Defaults.Mode == "" {
+		f.Defaults.Mode = "all"
+	}
+	for name, c := range f.Conditions {
+		if c.Interval == 0 {
+			c.Interval = f.Defaults.Interval
+		}
+		if c.Timeout == 0 {
+			c.Timeout = f.Defaults.Timeout
+		}
+		f.Conditions[name] = c
+	}
+}
+
+// --- flags -----------------------------------------------------------------
+
+// FlagInput is one condition described the way the command line describes it:
+// flat, all strings, nothing parsed yet. [FlagConfig] turns it into the same
+// [File] a config document would produce, so that the flag path and the file
+// path share one validator.
+type FlagInput struct {
+	// Name labels the condition in events and errors. Empty means
+	// "default".
+	Name string
+	// Source is the source kind, one of [Sources].
+	Source string
+	// Target is the source's principal argument, routed to the field that
+	// source uses: its url, path, cmd, addr, channel or repo.
+	Target string
+
+	// Method, Headers, Send, Proto and Token are the optional
+	// source-specific flags.
+	Method  string
+	Headers map[string]string
+	Send    string
+	Proto   string
+	Token   string
+
+	// Regex, JQ, CSS, JSONPath, Glob and Status are the matcher flags; at
+	// most one of the first five may be set.
+	Regex    string
+	JQ       string
+	CSS      string
+	JSONPath string
+	Glob     string
+	Status   string
+	// Negate inverts the matcher.
+	Negate bool
+	// Extract names capture expressions to attach to the event.
+	Extract map[string]string
+
+	// Interval, Timeout, Debounce and Keepalive are durations as the user
+	// typed them; they are parsed here so a bad value is reported against
+	// the flag that carried it.
+	Interval  string
+	Timeout   string
+	Debounce  string
+	Keepalive string
+	// Mode is "any" or "all". Empty means "all".
+	Mode string
+	// MaxPayload caps the bytes read from one observation.
+	MaxPayload int64
+}
+
+// FlagConfig builds a validated single-condition [File] from flag-shaped
+// input. The returned file has defaults applied, exactly as if it had been
+// read from disk. Errors name the flag at fault.
+func FlagConfig(in FlagInput) (*File, error) {
+	var errs ErrorList
+
+	name := in.Name
+	if name == "" {
+		name = "default"
+	}
+
+	dur := func(flag, raw string) Duration {
+		d, err := parseDuration(raw)
+		if err != nil {
+			errs.addf("--"+flag, "%v", err)
+			return 0
+		}
+		if d < 0 {
+			errs.addf("--"+flag, "must not be negative, got %s", d)
+			return 0
+		}
+		return d
+	}
+
+	f := &File{
+		Version: Version,
+		Defaults: Defaults{
+			Mode:       in.Mode,
+			Timeout:    dur("timeout", in.Timeout),
+			Interval:   dur("interval", in.Interval),
+			Debounce:   dur("debounce", in.Debounce),
+			Keepalive:  dur("keepalive", in.Keepalive),
+			MaxPayload: in.MaxPayload,
+		},
+	}
+
+	c := Condition{
+		Source:   in.Source,
+		Method:   in.Method,
+		Headers:  in.Headers,
+		Send:     in.Send,
+		Proto:    in.Proto,
+		Token:    in.Token,
+		Regex:    in.Regex,
+		JQ:       in.JQ,
+		CSS:      in.CSS,
+		JSONPath: in.JSONPath,
+		Glob:     in.Glob,
+		Status:   in.Status,
+		Negate:   in.Negate,
+		Extract:  in.Extract,
+	}
+
+	target := strings.TrimSpace(in.Target)
+	switch sp, known := specs[in.Source]; {
+	case in.Source == "":
+		errs.addf("--source", "a source is required; one of %s", strings.Join(Sources, ", "))
+	case !known:
+		errs.addf("--source", "unknown source %q; want one of %s", in.Source, strings.Join(Sources, ", "))
+	case target == "":
+		errs.addf("target", "source %q needs %s", in.Source, strings.Join(sp.require, " and "))
+	default:
+		switch in.Source {
+		case "http", "sse", "ws":
+			c.URL = target
+		case "file":
+			c.Path = target
+		case "exec":
+			c.Cmd = Strings{target}
+		case "grpc":
+			c.Addr = target
+		case "slack":
+			c.Channel = target
+		case "github":
+			c.Repo = target
+		}
+	}
+
+	if err := errs.err(); err != nil {
+		return nil, err
+	}
+
+	f.Conditions = map[string]Condition{name: c}
+	if err := f.Validate(); err != nil {
+		return nil, err
+	}
+	f.ApplyDefaults()
+	return f, nil
 }

@@ -1,0 +1,8 @@
+defaults:
+  interval: 5
+  timeout: 90
+conditions:
+  poll:
+    source: http
+    url: https://example.com/
+    regex: ready

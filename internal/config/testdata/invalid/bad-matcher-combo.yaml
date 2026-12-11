@@ -1,0 +1,6 @@
+conditions:
+  ci:
+    source: http
+    url: https://example.com/
+    regex: ok
+    jq: .ok

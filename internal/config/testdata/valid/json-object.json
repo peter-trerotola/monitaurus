@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "defaults": {"mode": "any", "interval": "3s", "timeout": "2m"},
+  "conditions": {
+    "ready": {
+      "source": "http",
+      "url": "https://example.com/health",
+      "status": "200-204",
+      "headers": {"X-Api-Key": "env:API_KEY"}
+    }
+  }
+}

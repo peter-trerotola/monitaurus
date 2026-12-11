@@ -1,0 +1,3 @@
+2 problems in config:
+  conditions.ci.status: want an HTTP status like "200", "2xx" or "200-204", got "7xx"
+  conditions.other.status: status range "300-200" must ascend

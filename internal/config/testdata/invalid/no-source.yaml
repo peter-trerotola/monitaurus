@@ -1,0 +1,4 @@
+conditions:
+  ci:
+    url: https://example.com/
+    regex: ok

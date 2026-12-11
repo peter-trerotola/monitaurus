@@ -1,0 +1,7 @@
+conditions:
+  ci:
+    source: http
+    url: https://example.com/
+    regex: ok
+    extract:
+      sha: ""

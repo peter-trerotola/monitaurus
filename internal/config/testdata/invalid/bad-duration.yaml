@@ -1,0 +1,7 @@
+defaults:
+  interval: 10 secs
+conditions:
+  ci:
+    source: http
+    url: https://example.com/
+    regex: ok

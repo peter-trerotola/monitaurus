@@ -1,0 +1,3 @@
+conditions:
+  - source: file
+    path: /tmp/x

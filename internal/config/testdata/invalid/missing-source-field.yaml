@@ -1,0 +1,11 @@
+conditions:
+  ci:
+    source: http
+    regex: ok
+  build:
+    source: exec
+    regex: ok
+  rpc:
+    source: grpc
+    addr: svc:443
+    jq: .ok

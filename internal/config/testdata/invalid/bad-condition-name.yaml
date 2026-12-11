@@ -1,0 +1,7 @@
+conditions:
+  "-leading-dash":
+    source: file
+    path: /tmp/x
+  "has space":
+    source: file
+    path: /tmp/y

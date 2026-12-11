@@ -1,0 +1,7 @@
+conditions:
+  ci:
+    source: exec
+    cmd: make build
+    negate: true
+    extract:
+      out: .stdout

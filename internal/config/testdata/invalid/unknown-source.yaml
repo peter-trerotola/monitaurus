@@ -1,0 +1,4 @@
+conditions:
+  ci:
+    source: telnet
+    url: https://example.com/

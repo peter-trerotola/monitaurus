@@ -1,0 +1,34 @@
+version: 1
+defaults:
+  mode: any
+  timeout: 15m
+  interval: 10s
+  debounce: 250ms
+  keepalive: 30s
+  max_payload: 4096
+conditions:
+  ci-green:
+    source: http
+    url: https://api.example.com/runs/42
+    method: POST
+    headers:
+      Accept: application/json
+      Authorization: Bearer {{env:GITHUB_TOKEN}}
+    send: '{"query":"status"}'
+    token: env:GITHUB_TOKEN
+    jq: .conclusion == "success"
+    status: 2xx
+    negate: true
+    extract:
+      sha: .head_sha
+      run: .run_number
+    interval: 5s
+    timeout: 3m
+  artifact:
+    source: file
+    path: ./dist
+    glob: "*.tar.gz"
+  build:
+    source: exec
+    cmd: [make, build]
+    regex: "^ok$"

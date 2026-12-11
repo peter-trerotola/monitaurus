@@ -1,0 +1,14 @@
+defaults:
+  interval: 1m
+  timeout: 10m
+conditions:
+  slow:
+    source: http
+    url: https://example.com/
+    status: "200"
+  fast:
+    source: http
+    url: https://example.com/fast
+    status: "200"
+    interval: 1s
+    timeout: 5s

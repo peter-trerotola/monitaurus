@@ -1,0 +1,3 @@
+2 problems in config:
+  conditions.build: source "exec" needs a matcher: one of regex, jq, jsonpath
+  conditions.ci: source "http" needs a matcher: one of regex, jq, css, jsonpath

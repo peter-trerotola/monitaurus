@@ -1,0 +1,9 @@
+conditions:
+  ci:
+    source: http
+    url: https://example.com/
+    status: 7xx
+  other:
+    source: http
+    url: https://example.com/b
+    status: 300-200

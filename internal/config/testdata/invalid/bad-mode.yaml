@@ -1,0 +1,6 @@
+defaults:
+  mode: either
+conditions:
+  ci:
+    source: file
+    path: /tmp/x
