@@ -1,3 +1,8 @@
+---
+layout: default
+title: Security
+---
+
 # Credentials and secrets
 
 monitaurus talks to authenticated endpoints, so it has to handle tokens. The
@@ -98,6 +103,7 @@ containing `token`, `secret`, `password`, `apikey`, `auth`, `key` or
 `signature`) is required to hold a reference or a template, not a literal.
 Templates interpolate at request time:
 
+{% raw %}
 ```yaml
 conditions:
   jobs:
@@ -107,6 +113,7 @@ conditions:
       X-Api-Key: "{{env:EXAMPLE_API_KEY}}"
     jq: '.state == "done"'
 ```
+{% endraw %}
 
 ## Rotation
 
@@ -163,11 +170,13 @@ along with every other diagnostic using `--quiet` — but fix the mode instead.
 `monitaurus check -c <file>` refuses a config that contains what looks like a
 pasted credential, and says what to write instead:
 
+{% raw %}
 ```
 conditions.jobs.token: this looks like a literal secret; use a credential reference such as
 "env:NAME", "file:/path", "cmd:...", "keychain:NAME" or "stdin:" (or a template like
 "Bearer {{env:NAME}}") so the value never lives in the config file
 ```
+{% endraw %}
 
 The check is a deliberately small heuristic over *shape*: known vendor prefixes
 (`ghp_`, `xoxb-`, `sk-`, `AKIA`, `glpat-`, `AIza`, …) and long, unbroken,

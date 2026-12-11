@@ -1,0 +1,41 @@
+# GitHub Pages configuration for the monitaurus documentation site.
+#
+# Pages is served from this directory on `main`, built by GitHub's native
+# Jekyll with no workflow of our own, so this file sticks to the themes and
+# plugins GitHub already whitelists (minima, kramdown) and nothing else.
+#
+# The `exclude` list matters: docs/ is also a Go package. doc.go and
+# cookbook_test.go live here and must never be copied into the built site.
+
+title: Monitaurus
+description: >-
+  The dinosaur that eats everything and spits out only what you want — it
+  devours every event stream (http, files, commands, sse, websockets, grpc,
+  slack, github) and emits only the matching events, as NDJSON.
+
+theme: minima
+markdown: kramdown
+kramdown:
+  input: GFM
+  syntax_highlighter: rouge
+
+# Canonical location of the published site.
+url: https://peter-trerotola.github.io
+baseurl: /monitaurus
+
+# Keep the Go sources and test fixtures out of the site.
+exclude:
+  - "*.go"
+  - testdata
+  - Gemfile
+  - Gemfile.lock
+  - vendor
+
+minima:
+  skin: dark
+
+header_pages:
+  - index.md
+  - cookbook.md
+  - schema.md
+  - security.md

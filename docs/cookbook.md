@@ -1,3 +1,8 @@
+---
+layout: default
+title: Cookbook
+---
+
 # Cookbook
 
 One recipe per pairing, each with the output it produces. Everything here is
@@ -562,6 +567,7 @@ monitaurus wait sse --url https://ntfy.sh/mytopic/sse --jq '.event == "message"'
 them through `env:` and reference them by name — never inline them into the
 `run:` script, which is echoed into the build log.
 
+{% raw %}
 ```yaml
 - name: Install monitaurus
   run: go install github.com/peter-trerotola/monitaurus/cmd/monitaurus@latest
@@ -577,6 +583,7 @@ them through `env:` and reference them by name — never inline them into the
       --jq '.commit == $ENV.GITHUB_SHA' \
       --interval 10s --timeout 15m
 ```
+{% endraw %}
 
 The step's exit code is monitaurus's: 0 green, 124 the deploy never arrived, 2
 the invocation was wrong. No `timeout`-wrapping, no polling loop, no `sleep`.

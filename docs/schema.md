@@ -1,3 +1,8 @@
+---
+layout: default
+title: Wire format
+---
+
 # The monitaurus wire format
 
 Everything monitaurus reports is NDJSON: one JSON object per line, one line per
