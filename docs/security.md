@@ -1,0 +1,197 @@
+# Credentials and secrets
+
+monitaurus talks to authenticated endpoints, so it has to handle tokens. The
+design rule is simple and absolute: **a secret is never an argv element, and
+never a literal in a config file.** You pass a *reference*, and monitaurus
+resolves it in-process.
+
+```sh
+# Wrong. Do not do this.
+monitaurus wait http --url https://api.example.com/jobs/42 \
+  --header 'Authorization: Bearer ghp_REAL_TOKEN_VALUE'
+
+# Right.
+monitaurus wait http --url https://api.example.com/jobs/42 \
+  --token env:GITHUB_TOKEN --status 200
+```
+
+## The threat model
+
+A token on a command line is not "a bit untidy". It is published, to four
+audiences at once.
+
+**Process listings.** `argv` is world-readable on every Unix. Any user, any
+container sharing the PID namespace, any `ps aux` in a support script, any APM
+agent sampling process tables, sees the full command line of every process for
+as long as it runs — and a `monitaurus wait` runs for exactly as long as you
+are waiting, which is the whole point of it. A 30-minute wait is a 30-minute
+window.
+
+**Shell history.** `~/.bash_history`, `~/.zsh_history` and friends persist the
+line verbatim, usually world-unreadable but usually also backed up,
+synchronised and committed to dotfile repositories. A token pasted once is a
+token stored forever, in a file nobody remembers to rotate.
+
+**CI logs.** CI systems echo commands by default (`set -x`, step summaries,
+"show the command that ran" panels). Their masking works on *values the
+platform knows about*: a secret injected as a declared variable is masked, a
+secret you typed into a shell line is not. Logs are retained for weeks and are
+often readable by everyone with repository access, including forks' build
+output.
+
+**Agent transcripts.** This is the one specific to monitaurus. When an agent
+runs a command, that command text goes into the conversation: context window,
+session file, replay logs, and whatever telemetry the harness collects. A token
+in a command an agent constructed is now in a transcript that may be stored,
+shared in a bug report, or used as training material. The agent also *re-reads*
+its own transcript, so the secret is re-sent with every subsequent request.
+
+A reference leaks none of those. `--token env:GITHUB_TOKEN` in a `ps` listing,
+a history file, a CI log and an agent transcript says exactly one thing: that
+there is an environment variable called `GITHUB_TOKEN`.
+
+## Credential reference schemes
+
+Anywhere a credential is expected — `--token`, a credential-carrying
+`--header`, a config file's `token:` or `headers:` value — monitaurus takes a
+`scheme:locator` reference:
+
+| Reference | Resolves to |
+| --- | --- |
+| `env:NAME` | The `NAME` environment variable. An unset or empty variable is an error, not an empty token. |
+| `NAME` | Same as `env:NAME`; a reference with no scheme is read as an environment variable. |
+| `file:PATH` | The contents of `PATH`, whitespace-trimmed. A leading `~/` is expanded. |
+| `cmd:COMMAND` | The trimmed stdout of `sh -c COMMAND`. A non-zero exit is an error and its stderr is reported. |
+| `keychain:SERVICE/KEY` | An OS keychain entry. A bare `keychain:NAME` uses the service `monitaurus`. `keyring:` is an alias. |
+| `stdin:` | All of standard input, read exactly once. |
+| `literal:VALUE` | `VALUE` itself — for tests and throwaway runs. The one way to say "yes, I really mean this value", and the only scheme that puts a secret on the command line. |
+
+Examples, all safe to paste anywhere:
+
+```sh
+# An environment variable the agent harness already exports.
+monitaurus wait http --url https://api.github.com/repos/o/r/actions/runs \
+  --token env:GITHUB_TOKEN --jq '.workflow_runs[0].conclusion == "success"'
+
+# A mounted Kubernetes or systemd credential file.
+monitaurus wait http --url https://internal.example.com/deploy/status \
+  --token file:/run/secrets/deploy-token --status 200
+
+# A password manager or cloud secret store, invoked on demand.
+monitaurus wait sse --url https://events.example.com/stream \
+  --token 'cmd:op read op://ci/deploy/token' --jq '.state == "live"'
+
+# The macOS Keychain or the Linux Secret Service.
+monitaurus wait http --url https://api.example.com/jobs/42 \
+  --token keychain:monitaurus/github --status 200
+
+# Piped in, read once, never written down.
+printf '%s' "$TOKEN" | monitaurus wait http --url https://api.example.com/x \
+  --token stdin: --status 200
+```
+
+A bare `--token` is turned into `Authorization: Bearer <value>` for you, which
+is what a bare token means nine times in ten. If the endpoint wants something
+else, name the header yourself and put the reference in its value — a header
+whose name looks credential-bearing (`Authorization`, `Cookie`, or anything
+containing `token`, `secret`, `password`, `apikey`, `auth`, `key` or
+`signature`) is required to hold a reference or a template, not a literal.
+Templates interpolate at request time:
+
+```yaml
+conditions:
+  jobs:
+    source: http
+    url: https://api.example.com/jobs
+    headers:
+      X-Api-Key: "{{env:EXAMPLE_API_KEY}}"
+    jq: '.state == "done"'
+```
+
+## Rotation
+
+A resolved credential remembers the reference it came from. When a server
+answers 401 or 403, the source re-resolves that reference and retries the call
+once; a second rejection is a fatal source error (exit 3), because no amount of
+waiting fixes a credential the server refuses. So a token rotated into the same
+file or keychain entry takes effect without restarting a long wait. `stdin:` is
+single-use and cannot be re-resolved.
+
+## Redaction
+
+Every resolved credential is registered with the event encoder's redactor
+before the run starts, and **every line the encoder writes** — stdout events,
+stderr diagnostics, and the on-disk state file — passes through it. Each
+occurrence of a secret's value is replaced with `[redacted:NAME]`, where `NAME`
+is the environment variable, file path, keychain entry or header name the value
+came from. Longer secrets are redacted first, so a secret that contains another
+is never half-rewritten.
+
+This matters because the leak you cannot predict is the remote one: an API that
+echoes your `Authorization` header back in an error body, a `/debug/env`
+endpoint, a verbose upstream 400. A payload that contains your token reaches
+stdout with the token already replaced.
+
+Redaction is a safety net on output, not a substitute for references. It can
+only redact values monitaurus resolved itself — a secret you typed into argv
+was already published by the act of typing it, before monitaurus started.
+
+## The world-readable-file warning
+
+When a `file:` reference resolves, monitaurus checks the file's mode. A
+credential file that other users on the machine can read produces a `log` event
+on stderr and the run continues:
+
+```json
+{"event":"log","ts":"2026-12-11T03:50:12.736068Z","message":"file:/tmp/token: credential file is world-readable (mode 0644); run chmod 600 on it"}
+```
+
+A group-readable file (mode `0640`) gets the same treatment. The fix is the one
+in the message:
+
+```sh
+chmod 600 /path/to/token
+```
+
+The warning is advisory because failing the run would be worse: you would
+discover the permissions problem by having a 30-minute wait refuse to start.
+Windows has no comparable mode bits, so the check is silent there. Suppress it
+along with every other diagnostic using `--quiet` — but fix the mode instead.
+
+## Literal-secret detection
+
+`monitaurus check -c <file>` refuses a config that contains what looks like a
+pasted credential, and says what to write instead:
+
+```
+conditions.jobs.token: this looks like a literal secret; use a credential reference such as
+"env:NAME", "file:/path", "cmd:...", "keychain:NAME" or "stdin:" (or a template like
+"Bearer {{env:NAME}}") so the value never lives in the config file
+```
+
+The check is a deliberately small heuristic over *shape*: known vendor prefixes
+(`ghp_`, `xoxb-`, `sk-`, `AKIA`, `glpat-`, `AIza`, …) and long, unbroken,
+high-entropy strings. It looks at credential positions — `token:`, a
+credential-bearing header, `send:`, and each `cmd:` argument — so a config file
+cannot quietly carry a secret into version control. A false positive is cheap
+to override: write `literal:VALUE` and you have said on purpose that you meant
+it.
+
+## What monitaurus never does
+
+- **It never stores a credential.** There is no credential cache, no config
+  file monitaurus writes tokens into, no state the next run inherits. The state
+  file holds events, sequence numbers and dedupe keys — and passes through the
+  redactor on the way to disk.
+- **It never refreshes or exchanges a credential.** There is no OAuth flow, no
+  device-code dance, no refresh-token round trip, no "log in with" anything.
+  Re-resolution asks *your* source for the current value; it never asks an
+  identity provider for a new one.
+- **It never sends a credential anywhere but the target you named.** No
+  telemetry, no crash reporting, no phone-home. There is no network listener at
+  all: `monitaurus serve` speaks MCP over stdin and stdout.
+- **It never logs a credential.** Resolvers are contractually forbidden to
+  print values, and the encoder redacts what they returned.
+- **It never puts a token in an identity string.** A source's identity, target
+  and observation metadata — the parts that appear in events and dedupe keys —
+  are built without the credential.

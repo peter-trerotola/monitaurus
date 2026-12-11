@@ -1,0 +1,612 @@
+# Cookbook
+
+One recipe per pairing, each with the output it produces. Everything here is
+copy-paste runnable; the recipes that need a credential say so, and always pass
+it as a reference (`env:NAME`) rather than a value — see
+[security.md](security.md) for why that is not optional.
+
+The recipes marked **executed by tests** are run verbatim against local fakes
+by `docs/cookbook_test.go`, which parses the fences out of this file. If a flag
+in this document stops existing, that test fails.
+
+Jump to: [GitHub Actions](#wait-for-a-github-actions-run) ·
+[PR review](#wait-for-a-pull-request-review) ·
+[Deploy health](#wait-for-a-deploy-endpoint-to-go-green) ·
+[Log errors](#watch-a-log-for-errors) ·
+[SSE](#wait-for-an-sse-deploy-event) ·
+[WebSocket](#subscribe-to-a-websocket) ·
+[gRPC](#follow-a-grpc-server-stream) ·
+[Slack](#wait-for-a-slack-approval) ·
+[ntfy](#wait-for-an-ntfy-notification) ·
+[CI](#wait-inside-a-ci-job) ·
+[Claude Code](#the-claude-code-background-bash-pattern) ·
+[MCP](#register-monitaurus-as-an-mcp-server) ·
+[Config files](#describe-a-run-in-a-config-file)
+
+## Wait for a GitHub Actions run
+
+**Needs credentials:** yes — whatever `gh auth login` already stored. Nothing
+is passed on the command line.
+
+`gh` is the path of least resistance: the `exec` source re-runs it on an
+interval and `--jq` asks the question about its JSON output. One API call per
+tick, one event at the end.
+
+<!-- test: gh-actions-exec -->
+```sh
+monitaurus wait exec \
+  --cmd 'gh run list --repo octocat/hello-world --workflow ci.yml --limit 1 --json status,conclusion' \
+  --jq 'length > 0 and .[0].status == "completed"' \
+  --extract conclusion='.[0].conclusion' \
+  --interval 20s --timeout 30m
+```
+
+```json
+{"event":"open","ts":"2026-12-11T04:12:03.114Z","condition":"default"}
+{"event":"match","ts":"2026-12-11T04:12:03.126Z","seq":1,"condition":"default","source":"exec","target":"gh run list --repo octocat/hello-world --workflow ci.yml --limit 1 --json status,conclusion","matched":{"default":"true"},"extracted":{"conclusion":"success"},"payload":[{"status":"completed","conclusion":"success"}]}
+{"event":"done","ts":"2026-12-11T04:12:03.126Z","exit_code":0,"reason":"matched"}
+```
+
+**Executed by tests.** Exit 0 on a completed run. Note that a *failed* run also
+matches here — `status == "completed"` is the question asked — and the
+`conclusion` field in `extracted` tells you which it was. To wait only for
+green, ask for it:
+
+<!-- test: gh-actions-exec-green -->
+```sh
+monitaurus wait exec \
+  --cmd 'gh run list --repo octocat/hello-world --workflow ci.yml --limit 1 --json status,conclusion' \
+  --jq '.[0].status == "completed" and .[0].conclusion == "success"' \
+  --interval 20s --timeout 30m
+```
+
+**Executed by tests.**
+
+### The exec fallback, without `gh`
+
+When `gh` is not installed, poll the REST API directly. The token stays a
+reference, and `--status 2xx` keeps a 500 from being read as "not done yet".
+
+**Needs credentials:** yes — `export GITHUB_TOKEN=...` in your shell, then:
+
+<!-- test: gh-actions-http syntax -->
+```sh
+monitaurus wait http \
+  --url https://api.github.com/repos/octocat/hello-world/actions/runs?per_page=1 \
+  --token env:GITHUB_TOKEN \
+  --header 'Accept: application/vnd.github+json' \
+  --status 2xx \
+  --jq '.workflow_runs[0].status == "completed"' \
+  --extract conclusion='.workflow_runs[0].conclusion' \
+  --interval 20s --timeout 30m
+```
+
+**Syntax-checked by tests** (it needs a real token and a real repository).
+
+## Wait for a pull request review
+
+**Needs credentials:** yes — `gh`'s own.
+
+A review is a list that grows, so the question is "has anyone submitted one
+yet", and `--extract` lifts the verdict out for you.
+
+<!-- test: pr-review syntax -->
+```sh
+monitaurus wait exec \
+  --cmd 'gh pr view 1234 --repo octocat/hello-world --json reviews' \
+  --jq '[.reviews[] | select(.state == "APPROVED" or .state == "CHANGES_REQUESTED")] | length > 0' \
+  --extract state='.reviews[-1].state' \
+  --extract author='.reviews[-1].author.login' \
+  --interval 1m --timeout 8h
+```
+
+```json
+{"event":"match","ts":"2026-12-11T04:31:50.882Z","seq":1,"condition":"default","source":"exec","target":"gh pr view 1234 --repo octocat/hello-world --json reviews","matched":{"default":"true"},"extracted":{"author":"octocat","state":"APPROVED"},"payload":{"reviews":[{"state":"APPROVED","author":{"login":"octocat"}}]}}
+```
+
+**Syntax-checked by tests.** Eight hours of waiting costs zero tokens; run it
+as a background task and collect the exit code.
+
+## Wait for a deploy endpoint to go green
+
+**Needs credentials:** no, for a public health endpoint.
+
+`--status` checks the response metadata and `--jq` checks the body. Both may be
+set at once — unlike the body matchers, which are mutually exclusive — so this
+is the one recipe that asserts a transport fact and a payload fact together.
+
+<!-- test: deploy-green -->
+```sh
+monitaurus wait http \
+  --url https://app.example.com/healthz \
+  --status 200 \
+  --jq '.status == "healthy"' \
+  --extract version=.version \
+  --interval 5s --timeout 10m
+```
+
+```json
+{"event":"open","ts":"2026-12-11T03:50:12.736068Z","condition":"default"}
+{"event":"match","ts":"2026-12-11T03:50:13.742314Z","seq":1,"condition":"default","source":"http","target":"https://app.example.com/healthz","matched":{"default":"true"},"extracted":{"status":"200","version":"1.4.2"},"payload":{"status":"healthy","version":"1.4.2"}}
+{"event":"done","ts":"2026-12-11T03:50:13.742405Z","exit_code":0,"reason":"matched"}
+```
+
+**Executed by tests** against a local server that answers 503 twice and then
+200. The 503s are observations, not errors: they are polled, they do not match,
+and nothing is printed for them. A *refused connection* is different — it is a
+retryable failure, and it shows up as an `error` line on stderr with its
+backoff in `extracted`.
+
+Note the extra `status` key in `extracted`: the `--status` matcher reports what
+it saw.
+
+## Watch a log for errors
+
+**Needs credentials:** no.
+
+The `file` source watches the target's parent directory, not the target's
+inode, so a log rotated out from under it keeps working.
+
+<!-- test: log-errors -->
+```sh
+monitaurus wait file \
+  --path /var/log/app/app.log \
+  --regex '(?i)\b(error|fatal|panic)\b' \
+  --timeout 30m
+```
+
+```json
+{"event":"open","ts":"2026-12-11T03:49:24.858496Z","condition":"default"}
+{"event":"match","ts":"2026-12-11T03:49:26.194549Z","seq":1,"condition":"default","source":"file","target":"/var/log/app/app.log","matched":{"default":"true"},"payload":"ERROR connection pool exhausted"}
+{"event":"done","ts":"2026-12-11T03:49:26.194597Z","exit_code":0,"reason":"matched"}
+```
+
+**Executed by tests.** Only lines appended after the wait starts are reported;
+pass `--from-start` to read an existing file from byte zero instead. A
+directory or a `**` glob works as the target too, and `--glob` then filters
+which paths count:
+
+<!-- test: log-errors-glob syntax -->
+```sh
+monitaurus wait file \
+  --path '/var/log/app/**/*.log' \
+  --glob '**/worker-*.log' \
+  --timeout 30m
+```
+
+**Syntax-checked by tests.**
+
+To keep reporting every error instead of exiting on the first, use `watch`.
+It streams until interrupted, and SIGINT is a clean exit 0:
+
+<!-- test: log-errors-watch syntax -->
+```sh
+monitaurus watch file --path /var/log/app/app.log --regex 'ERROR' --debounce 200ms
+```
+
+**Syntax-checked by tests.** `--debounce` collapses a burst — a stack trace
+written line by line — into one batch; each event in it carries `batch_size`,
+`batch_index` and `batch_id`. See [schema.md](schema.md#debounce).
+
+## Wait for an SSE deploy event
+
+**Needs credentials:** sometimes. Pass `--token env:NAME` if the stream wants
+one; it becomes an `Authorization: Bearer` header.
+
+The `sse` source is a streaming source: no interval, no polling, and a matcher
+is optional because the arrival of an event is itself the signal. It tracks
+`Last-Event-ID` across reconnects, so a dropped stream resumes rather than
+replaying from the top.
+
+<!-- test: sse-deploy -->
+```sh
+monitaurus wait sse \
+  --url https://deploy.example.com/events \
+  --jq '.phase == "succeeded"' \
+  --extract url=.url \
+  --timeout 20m
+```
+
+```json
+{"event":"open","ts":"2026-12-11T03:50:23.550875Z","condition":"default"}
+{"event":"match","ts":"2026-12-11T03:50:24.772235Z","seq":1,"condition":"default","source":"sse","target":"https://deploy.example.com/events","matched":{"default":"true"},"extracted":{"url":"https://app.example.com"},"payload":{"phase":"succeeded","url":"https://app.example.com"}}
+{"event":"done","ts":"2026-12-11T03:50:24.772523Z","exit_code":0,"reason":"matched"}
+```
+
+**Executed by tests** against a local event-stream server that sends
+`building`, `deploying`, then `succeeded`. The first two are delivered to the
+matcher, do not satisfy it, and print nothing.
+
+To capture the whole deploy rather than its end, drop the matcher and count:
+
+<!-- test: sse-count -->
+```sh
+monitaurus wait sse --url https://deploy.example.com/events --count 2 --timeout 20m
+```
+
+```json
+{"event":"match","ts":"2026-12-11T03:50:30.393601Z","seq":1,"condition":"default","source":"sse","target":"https://deploy.example.com/events","matched":{"default":"true"},"payload":{"phase":"building"}}
+{"event":"match","ts":"2026-12-11T03:50:31.003471Z","seq":2,"condition":"default","source":"sse","target":"https://deploy.example.com/events","matched":{"default":"true"},"payload":{"phase":"deploying"}}
+{"event":"done","ts":"2026-12-11T03:50:31.003555Z","exit_code":0,"reason":"matched"}
+```
+
+**Executed by tests.**
+
+## Subscribe to a websocket
+
+> **Requires a `ws` subcommand this build does not have.** The `ws` source is
+> implemented (`internal/source/wssrc`: liveness pings, one immediate
+> reconnect, `--send` re-sent on reconnect) and the config schema accepts
+> `source: ws`, but it is not registered in the CLI's source registry yet.
+> `monitaurus check -c` accepts the document below and reports
+> `source "ws" is not available in this build` with exit 2; it starts working
+> the moment the subcommand is registered, with no change to the document.
+
+**Needs credentials:** usually — `token: env:API_TOKEN`.
+
+<!-- test: ws-config unavailable -->
+```yaml
+# ws.yaml
+version: 1
+defaults:
+  timeout: 20m
+  keepalive: 30s
+conditions:
+  job-finished:
+    source: ws
+    url: wss://api.example.com/v1/jobs/stream
+    send: '{"type":"subscribe","topic":"jobs/4821"}'
+    token: env:API_TOKEN
+    jq: '.type == "job.finished" and .job.id == "4821"'
+```
+
+<!-- test: ws-check unavailable -->
+```sh
+monitaurus check -c ws.yaml
+```
+
+**Checked by tests**, which assert exactly the exit-2 "not available in this
+build" behaviour described above. Once registered, the flag form will be
+`monitaurus wait ws --url wss://... --send '...' --token env:API_TOKEN`.
+
+## Follow a gRPC server stream
+
+> **Requires a `grpc` subcommand this build does not have**, exactly as for
+> `ws` above. `internal/source/grpcsrc` is implemented — it describes the
+> method at runtime from server reflection or a `protoc --descriptor_set_out`
+> file, polls a unary method or follows a server-streaming one, and sends the
+> token as an `authorization: Bearer` metadata header — and the config schema
+> accepts `source: grpc`, but the subcommand is not registered.
+
+**Needs credentials:** usually — `token: env:API_TOKEN`.
+
+<!-- test: grpc-config unavailable -->
+```yaml
+# grpc.yaml
+version: 1
+defaults:
+  timeout: 30m
+conditions:
+  rollout-done:
+    source: grpc
+    addr: api.example.com:443
+    method: example.deploy.v1.Deployments/WatchRollout
+    send: '{"rollout_id":"r-4821"}'
+    token: env:API_TOKEN
+    jq: '.state == "ROLLOUT_STATE_SUCCEEDED"'
+```
+
+<!-- test: grpc-check unavailable -->
+```sh
+monitaurus check -c grpc.yaml
+```
+
+**Checked by tests.** A server-streaming method is opened once and every
+message pushed becomes an observation; the end of the stream is a retryable
+error, because a monitor's stream is not meant to finish. Use `proto:` instead
+of reflection when the server does not expose it.
+
+## Wait for a Slack approval
+
+**Needs credentials:** yes — a bot token as `--token env:SLACK_BOT_TOKEN`, and
+optionally an app-level token as `--app-token env:SLACK_APP_TOKEN`. Never a
+literal: `xoxb-` is one of the prefixes `monitaurus check` refuses outright.
+
+With an app token the source opens Socket Mode and Slack pushes messages the
+moment they are posted — no polling and no public endpoint. Without one it
+calls `conversations.history` once per `--interval`.
+
+`--text-glob` is a *source-side* filter: it decides which messages this source
+even looks at, and it is matched against the message text and against each URL
+in it, with and without the scheme — so `*github.com/acme/*/pull/*` matches a
+pull request link someone pasted. The matcher then decides whether a message
+that got through counts.
+
+<!-- test: slack-approval syntax -->
+```sh
+monitaurus wait slack \
+  --channel deploys \
+  --token env:SLACK_BOT_TOKEN \
+  --app-token env:SLACK_APP_TOKEN \
+  --text-glob '*github.com/acme/*/pull/4821*' \
+  --regex '(?i)\b(approved|lgtm|ship it)\b' \
+  --extract verdict=1 \
+  --timeout 4h
+```
+
+```json
+{"event":"match","ts":"2026-12-11T05:02:44.119Z","seq":1,"condition":"default","source":"slack","target":"deploys","matched":{"default":"true"},"extracted":{"verdict":"LGTM"},"payload":{"type":"message","user":"U024BE7LH","text":"LGTM https://github.com/acme/web/pull/4821","ts":"1797003764.000200"}}
+```
+
+**Syntax-checked by tests** (it needs a real workspace). `--extract verdict=1`
+is the regex matcher's own language: with `--regex` an extractor expression is
+a capture group's name or index, not a second pattern. `--thread <parent-ts>`
+narrows the watch to one thread and `--user` to one sender.
+
+Note which matchers the `slack` source accepts: `regex`, `jq` and `jsonpath`.
+Not `--glob`, which tests an observation's *target* — the channel, here — and
+so would only ever restate what `--channel` already said. Text matching is
+`--text-glob` or `--regex`.
+
+The config-file form carries the channel, the token and the matcher; the
+thread, user and text-glob filters are flag-only in this build:
+
+<!-- test: slack-config -->
+```yaml
+# slack.yaml
+version: 1
+defaults:
+  timeout: 4h
+  interval: 30s
+conditions:
+  approved:
+    source: slack
+    channel: C01234ABCDE
+    token: env:SLACK_BOT_TOKEN
+    regex: '(?i)^\s*(approved|lgtm|ship it)\b'
+```
+
+<!-- test: slack-check -->
+```sh
+monitaurus check -c slack.yaml
+```
+
+```console
+slack.yaml: ok, 1 condition(s)
+```
+
+**Executed by tests.** `check` resolves no credentials, so it is safe to run on
+a machine that has none.
+
+## Wait for an ntfy notification
+
+**Needs credentials:** no, for a public topic. A protected topic takes
+`--token env:NTFY_TOKEN`.
+
+[ntfy.sh](https://ntfy.sh) hands you a push endpoint with an SSE view, which
+makes "wake me when a human says so" a one-liner: anything published to the
+topic ends the wait.
+
+<!-- test: ntfy syntax -->
+```sh
+monitaurus wait sse --url https://ntfy.sh/mytopic/sse --timeout 1h
+```
+
+```json
+{"event":"match","ts":"2026-12-11T04:44:11.201Z","seq":1,"condition":"default","source":"sse","target":"https://ntfy.sh/mytopic/sse","matched":{"default":"true"},"payload":{"id":"Xb2kQ1vZ","time":1797000251,"event":"message","topic":"mytopic","message":"approved, go ahead"}}
+```
+
+**Syntax-checked by tests** (it talks to the public internet). ntfy sends
+`event: keepalive` frames on an idle topic, which also arrive as observations —
+so filter if you only want real messages:
+
+<!-- test: ntfy-filter syntax -->
+```sh
+monitaurus wait sse --url https://ntfy.sh/mytopic/sse --jq '.event == "message"' --extract text=.message --timeout 1h
+```
+
+**Syntax-checked by tests.**
+
+## Wait inside a CI job
+
+**Needs credentials:** depends on the endpoint. In a GitHub Actions step, pass
+them through `env:` and reference them by name — never inline them into the
+`run:` script, which is echoed into the build log.
+
+```yaml
+- name: Install monitaurus
+  run: go install github.com/petertrerotola/monitaurus/cmd/monitaurus@latest
+
+- name: Wait for the deploy to go live
+  env:
+    DEPLOY_TOKEN: ${{ secrets.DEPLOY_TOKEN }}
+  run: |
+    monitaurus wait http \
+      --url https://staging.example.com/version \
+      --token env:DEPLOY_TOKEN \
+      --status 200 \
+      --jq '.commit == $ENV.GITHUB_SHA' \
+      --interval 10s --timeout 15m
+```
+
+The step's exit code is monitaurus's: 0 green, 124 the deploy never arrived, 2
+the invocation was wrong. No `timeout`-wrapping, no polling loop, no `sleep`.
+
+The `wait` line on its own, for pasting into any other CI system:
+
+<!-- test: ci-wait syntax -->
+```sh
+monitaurus wait http --url https://staging.example.com/version --token env:DEPLOY_TOKEN --status 200 --jq '.commit == $ENV.GITHUB_SHA' --interval 10s --timeout 15m
+```
+
+**Syntax-checked by tests.** `$ENV.NAME` is jq's own environment lookup,
+evaluated inside the matcher, so the value never becomes an argv element.
+
+## The Claude Code background-Bash pattern
+
+**Needs credentials:** whatever the wait itself needs.
+
+This is the shape the whole tool exists for. The wait runs as a background Bash
+tool call; the harness wakes the agent when the process exits; no tokens are
+spent in between.
+
+1. Start the wait in the background, with a run id you can refer to later:
+
+<!-- test: cc-wait syntax -->
+```sh
+monitaurus wait exec --cmd 'gh pr checks 1234 --json state' --jq 'all(.[]; .state == "SUCCESS")' --run-id pr-1234 --timeout 30m
+```
+
+2. Register it, so the `Stop` hook will not let the turn end before the result
+   is collected:
+
+<!-- test: cc-register syntax -->
+```sh
+monitaurus hook register --run-id pr-1234 --note "pr 1234 checks" --deadline 30m
+```
+
+3. Keep working. The wait is a separate process.
+
+4. Collect the result when the background task exits. The exit code is the
+   answer; the matching event is one NDJSON line on its stdout.
+
+5. Acknowledge it, which releases the `Stop` hook:
+
+<!-- test: cc-ack syntax -->
+```sh
+monitaurus hook ack --run-id pr-1234
+```
+
+<!-- test: cc-list syntax -->
+```sh
+monitaurus hook list
+```
+
+**All syntax-checked by tests.** Install the hooks that make this automatic —
+one that refuses hand-rolled polling loops, one that blocks a premature turn
+end — as a Claude Code plugin:
+
+```sh
+/plugin install monitaurus
+```
+
+The plugin is `contrib/claude-code/`; its
+[README](../contrib/claude-code/README.md) has the manual
+`~/.claude/settings.json` wiring, the session-isolation story
+(`MONITAURUS_HOOK_SESSION`), and the exact list of Bash commands the guard
+refuses. Both hooks fail open: anything that goes wrong inside them exits 0 and
+prints nothing.
+
+## Register monitaurus as an MCP server
+
+**Needs credentials:** no.
+
+`monitaurus serve` speaks the Model Context Protocol over stdin and stdout — no
+network listener — so an agent can start a wait as a tool call instead of
+spawning a process per wait. Register it once:
+
+```sh
+claude mcp add monitaurus -- monitaurus serve --transport stdio
+```
+
+The command it registers, which you can run by hand to check the binary is
+reachable:
+
+<!-- test: mcp-serve syntax -->
+```sh
+monitaurus serve --transport stdio
+```
+
+**Syntax-checked by tests.** Four tools are exposed:
+
+| Tool | Arguments | What it does |
+| --- | --- | --- |
+| `watch_start` | `config` (required), `timeout` | Starts a run and returns a watch id immediately. `config` is one inline condition object, a whole configuration document with a `conditions` map, or the document body as a string. |
+| `watch_result` | `watch_id` (required), `wait` | Reports a watch's status, its exit code and reason, and the match events it produced. With `wait: true` it blocks until the watch finishes. |
+| `watch_cancel` | `watch_id` (required) | Cancels a running watch and reports how it ended. |
+| `watch_list` | none | Lists every watch this session started. |
+
+A `watch_start` + `watch_result{wait:true}` pair is the whole idiom. An inline
+condition looks exactly like one entry of a config file's `conditions` map:
+
+```json
+{"config": {"source": "http", "url": "https://app.example.com/healthz", "status": "200", "jq": ".status == \"healthy\""}, "timeout": "10m"}
+```
+
+Credentials resolve exactly as on the command line, and the same redaction
+applies — except `stdin:`, which fails here because stdin carries the protocol.
+A client disconnect cancels every wait the session started and exits 0.
+
+## Describe a run in a config file
+
+**Needs credentials:** as the conditions require, always as references.
+
+A config file is the only way to wait for several things at once, and
+`--any`/`--all` decide what "done" means. Secrets must be references here —
+a literal is a validation error, because a config file gets committed.
+
+<!-- test: ci-config -->
+```yaml
+# ci.yaml
+version: 1
+defaults:
+  mode: any
+  timeout: 30m
+  interval: 15s
+  keepalive: 1m
+  max_payload: 16384
+conditions:
+  checks-green:
+    source: exec
+    cmd: gh pr checks 1234 --json state
+    jq: 'all(.[]; .state == "SUCCESS")'
+  checks-failed:
+    source: exec
+    cmd: gh pr checks 1234 --json state
+    jq: 'any(.[]; .state == "FAILURE")'
+  build-log-broke:
+    source: file
+    path: ./build.log
+    regex: '(?i)\bFAILED\b'
+```
+
+Validate it without running anything — this compiles every matcher and
+confirms every source is in the build:
+
+<!-- test: config-check -->
+```sh
+monitaurus check -c ci.yaml
+```
+
+```console
+ci.yaml: ok, 3 condition(s)
+```
+
+**Executed by tests.** Then run it. With `mode: any` the first condition to
+match ends the run, and the event's `condition` field says which one did:
+
+<!-- test: config-run syntax -->
+```sh
+monitaurus wait -c ci.yaml
+```
+
+```json
+{"event":"open","ts":"2026-12-11T04:55:02.001Z","condition":"build-log-broke,checks-failed,checks-green"}
+{"event":"match","ts":"2026-12-11T04:55:46.310Z","seq":1,"condition":"checks-green","source":"exec","target":"gh pr checks 1234 --json state","matched":{"checks-green":"true"},"payload":[{"state":"SUCCESS"}]}
+{"event":"done","ts":"2026-12-11T04:55:46.310Z","exit_code":0,"reason":"matched"}
+```
+
+**Syntax-checked by tests** (it needs `gh` and a real pull request). `check`
+reports every problem in one pass, each with the path of the field at fault:
+
+```console
+$ monitaurus check -c broken.yaml
+2 problems in config:
+  conditions.checks-green.interval: invalid duration "15 seconds": want a value like "30s", "5m" or "1h30m"
+  conditions.deploy.url: url is not a field of source "exec"; exec accepts cmd, extract, interval, jq, jsonpath, negate, regex, timeout
+$ echo $?
+2
+```
+
+The flag form and the file form go through the same validator, so anything
+`check` accepts, `wait -c` can run.

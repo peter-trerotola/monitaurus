@@ -1,30 +1,150 @@
 # monitaurus
 
-`monitaurus` is a single-binary Go CLI that lets AI agents wait for external
-events without burning tokens. Instead of polling an API in a loop — paying for
-every turn of the loop in context and latency — an agent shells out to
-`monitaurus wait` once, blocks until a condition is actually satisfied (an HTTP
-endpoint returns the right JSON, a file appears, a websocket pushes a message, a
-CI run goes green), and gets back a compact NDJSON event describing exactly what
-happened. The agent spends tokens on the answer, not on the waiting.
+Wait for external events without burning agent tokens.
 
-> **Under construction.** This repository is spec-driven: the type contracts,
-> event envelope, state-store semantics, and exit-code table are frozen first,
-> and implementations land behind them wave by wave. Most subcommands are
-> currently stubs that exit with code 2 (`not implemented`). Interfaces in
-> `internal/source` and `internal/match` are stable; everything else should be
-> considered in flux until the first tagged release.
+`monitaurus` is a single-binary Go CLI that blocks until something happens in
+the outside world — an HTTP endpoint answers, a file grows a line, a stream
+pushes a message — and then reports what happened as one NDJSON event. An
+agent pays for the answer instead of paying for a polling loop.
+
+## The 10-second demo
+
+Wait for a line to appear in a log file:
+
+```console
+$ monitaurus wait file --path /tmp/app.log --regex 'ERROR' --timeout 10m
+{"event":"open","ts":"2026-12-11T03:49:24.858496Z","condition":"default"}
+{"event":"match","ts":"2026-12-11T03:49:26.194549Z","seq":1,"condition":"default","source":"file","target":"/tmp/app.log","matched":{"default":"true"},"payload":"ERROR boom"}
+{"event":"done","ts":"2026-12-11T03:49:26.194597Z","exit_code":0,"reason":"matched"}
+$ echo $?
+0
+```
+
+Wait for a pull request's checks to go green, by running `gh` on an interval
+and asking a jq question about its output:
+
+```console
+$ monitaurus wait exec \
+    --cmd 'gh pr checks 1234 --json name,state' \
+    --jq 'length > 0 and all(.[]; .state == "SUCCESS")' \
+    --extract name='.[0].name' \
+    --interval 30s --timeout 30m
+{"event":"open","ts":"2026-12-11T03:49:32.050792Z","condition":"default"}
+{"event":"match","ts":"2026-12-11T03:49:33.063675Z","seq":1,"condition":"default","source":"exec","target":"gh pr checks 1234 --json name,state","matched":{"default":"true"},"extracted":{"name":"build"},"payload":[{"name":"build","state":"SUCCESS"}]}
+{"event":"done","ts":"2026-12-11T03:49:33.063706Z","exit_code":0,"reason":"matched"}
+$ echo $?
+0
+```
+
+One process, one answer, one line to parse. On timeout the exit code is 124 and
+nothing else changes about how you read it.
+
+## Install
+
+```sh
+go install github.com/petertrerotola/monitaurus/cmd/monitaurus@latest
+monitaurus version
+```
+
+Other channels, all built by the release pipeline:
+
+```sh
+# Homebrew (available at v1.0 — the tap is published with the first release)
+brew install petertrerotola/monitaurus/monitaurus
+
+# Docker (available at v1.0)
+docker run --rm ghcr.io/petertrerotola/monitaurus:latest version
+
+# Debian/Ubuntu (available at v1.0)
+sudo dpkg -i monitaurus_linux_amd64.deb
+
+# Fedora/RHEL (available at v1.0)
+sudo rpm -i monitaurus_linux_amd64.rpm
+
+# Windows, Scoop (available at v1.0)
+scoop bucket add monitaurus https://github.com/petertrerotola/scoop-monitaurus && scoop install monitaurus
+```
+
+`go install` works today against any commit. The Homebrew tap, the Scoop
+bucket, the `ghcr.io` image and the `.deb`/`.rpm` packages are produced by the
+release workflow, so they exist from the first tagged release onward; download
+the `.deb`/`.rpm` from the release's asset list, whose exact file names that
+release fixes.
+
+## Why this instead of a polling loop
+
+A polling loop is paid for in tokens. `while true; do gh pr checks; sleep 30;
+done` run from inside an agent is not one cheap shell command — it is a tool
+call per probe, each one carrying its output back into the context window, each
+one a turn the model has to read and decide about. A twenty-minute CI run at a
+30-second cadence is forty round trips to learn one fact. monitaurus makes that
+one tool call: the process blocks for as long as it takes and costs zero tokens
+while nothing is happening, then wakes the agent with a single line saying what
+changed. The agent spends its budget on the answer, not on the waiting.
+
+## Sources and matchers
+
+Each source accepts the matchers its observations can actually answer. A
+*discrete* source signals by the arrival of an observation, so a matcher is
+optional there — "wait until this file changes at all" is already a complete
+condition.
+
+| Source | Target | `--regex` | `--jq` | `--jsonpath` | `--css` | `--glob` | `--status` | Matcher optional |
+| --- | --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
+| `file` | path, directory or `**` glob | yes | yes | yes | — | yes | — | yes |
+| `exec` | command line, re-run each `--interval` | yes | yes | yes | — | — | — | no |
+| `http` | URL, polled each `--interval` | yes | yes | yes | yes | — | yes | no |
+| `sse` | event-stream URL | yes | yes | yes | — | — | — | yes |
+| `slack` | channel name or id | yes | yes | yes | — | — | — | no |
+
+`monitaurus sources` prints this as JSON, generated from the flag definitions
+themselves, and is the authority if this table and the binary ever disagree.
+Sources carry their own flags too — `--token`/`--header` for `http` and `sse`,
+`--text-glob`/`--thread`/`--user` for `slack`, `--from-start`/`--mode` for
+`file`.
+
+The configuration-file schema additionally reserves the source kinds `ws`,
+`grpc` and `github`. Naming one in a config file passes validation and is then
+refused at startup with exit 2 (`source "ws" is not available in this build`)
+until its subcommand is registered in this binary.
 
 ## Exit codes
 
 | Code | Meaning |
-| ---- | ------------------------------------------------ |
-| 0    | Condition matched, or clean shutdown |
-| 1    | Runtime error |
-| 2    | Usage or configuration error |
-| 3    | Source reported a fatal (unrecoverable) error |
-| 75   | Timeout in resumable mode — run state was kept |
-| 124  | Timeout |
+| --- | --- |
+| 0 | A condition matched, or `watch` shut down cleanly on SIGINT/SIGTERM |
+| 1 | Runtime error — a stream monitaurus could not write to, not your config |
+| 2 | Usage or configuration error. Nothing was observed |
+| 3 | A source reported an unrecoverable failure: rejected credentials, a target that cannot exist |
+| 75 | Timed out in `--resumable` mode; run state was kept on disk and can be resumed |
+| 124 | Timed out; no state was kept (matches `timeout(1)`) |
+
+## The event envelope
+
+Every line on stdout is one JSON object. `event` and `ts` are always present;
+everything else is omitted when empty. The schema is additive-only — a new
+release may add a field, never remove or repurpose one.
+
+```json
+{"event":"open","ts":"2026-12-11T03:50:12.736068Z","condition":"default"}
+{"event":"match","ts":"2026-12-11T03:50:13.742314Z","seq":1,"condition":"default","source":"http","target":"http://127.0.0.1:8799/healthz","matched":{"default":"true"},"extracted":{"status":"200","version":"1.4.2"},"payload":{"status":"healthy","version":"1.4.2"}}
+{"event":"done","ts":"2026-12-11T03:50:13.742405Z","exit_code":0,"reason":"matched"}
+```
+
+`log` and `error` lines go to stderr instead, so stdout stays a clean NDJSON
+stream you can pipe straight into a parser.
+
+## Documentation
+
+- [docs/cookbook.md](docs/cookbook.md) — a copy-paste recipe per pairing, with
+  the output each one produces.
+- [docs/schema.md](docs/schema.md) — the full envelope field reference, the
+  exit-code contract, `--ack` replay semantics, debounce and dedup.
+- [docs/security.md](docs/security.md) — why no credential is ever an argv
+  element, the credential reference schemes, and what redaction covers.
+- [contrib/claude-code/README.md](contrib/claude-code/README.md) — the Claude
+  Code plugin: one hook that refuses hand-rolled polling loops, one that will
+  not let a turn end while a wait is outstanding.
 
 ## License
 
