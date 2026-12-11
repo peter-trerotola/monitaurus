@@ -190,8 +190,16 @@ func (s *Source) runOnce(ctx context.Context) runResult {
 		return runResult{fatal: source.Fatal(fmt.Errorf("execsrc: start %s: %w", s.target, err))}
 	}
 
-	waited := make(chan error, 1)
-	go func() { waited <- cmd.Wait() }()
+	// Wait's error is the child's exit status, and a non-zero exit is an
+	// observation rather than a failure here, so the status is read off
+	// ProcessState below and the channel only reports that the child has
+	// been reaped. Closing it also makes it safe to receive twice, which
+	// terminate does.
+	waited := make(chan struct{})
+	go func() {
+		defer close(waited)
+		_ = cmd.Wait()
+	}()
 
 	var timeout <-chan time.Time
 	if s.cfg.Timeout > 0 {
@@ -231,7 +239,7 @@ func (s *Source) runOnce(ctx context.Context) runResult {
 // terminate tears the command's process group down, escalating from a polite
 // signal to an unconditional kill after the configured grace period, and
 // always reaps the child so no zombie is left behind.
-func (s *Source) terminate(cmd *exec.Cmd, waited <-chan error) {
+func (s *Source) terminate(cmd *exec.Cmd, waited <-chan struct{}) {
 	terminateGroup(cmd)
 
 	grace := s.cfg.KillGrace
