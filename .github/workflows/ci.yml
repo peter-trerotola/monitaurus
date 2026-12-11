@@ -49,6 +49,27 @@ jobs:
         with:
           version: v2.1.6
 
+  release-dry:
+    name: goreleaser snapshot
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # goreleaser needs the tag history to derive a version.
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25.x"
+          cache: true
+      - name: goreleaser snapshot
+        uses: goreleaser/goreleaser-action@v6
+        with:
+          distribution: goreleaser
+          version: "~> v2"
+          # Images and uploads belong to the release workflow; this job only
+          # proves the config still builds every artifact.
+          args: release --snapshot --clean --skip=publish,docker
+
   tidy:
     name: go mod tidy is clean
     runs-on: ubuntu-latest

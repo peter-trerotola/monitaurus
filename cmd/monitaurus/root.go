@@ -12,6 +12,16 @@ import (
 // version the Go toolchain recorded, or "dev".
 var Version = ""
 
+// Commit and Date are the build's VCS revision and build timestamp. Like
+// Version they are overwritten at release time with
+// -ldflags "-X main.Commit=abc1234 -X main.Date=2026-01-02T15:04:05Z"; a
+// source build falls back to the settings the Go toolchain stamped into the
+// binary, and reports "unknown" when even those are missing.
+var (
+	Commit = ""
+	Date   = ""
+)
+
 func version() string {
 	if Version != "" {
 		return Version
@@ -20,6 +30,32 @@ func version() string {
 		return info.Main.Version
 	}
 	return "dev"
+}
+
+// commit reports the revision the binary was built from.
+func commit() string {
+	return buildInfoFallback(Commit, "vcs.revision")
+}
+
+// date reports when the binary was built.
+func date() string {
+	return buildInfoFallback(Date, "vcs.time")
+}
+
+// buildInfoFallback prefers an ldflags-injected value, then the named
+// build setting, then "unknown".
+func buildInfoFallback(injected, key string) string {
+	if injected != "" {
+		return injected
+	}
+	if info, ok := debug.ReadBuildInfo(); ok {
+		for _, s := range info.Settings {
+			if s.Key == key && s.Value != "" {
+				return s.Value
+			}
+		}
+	}
+	return "unknown"
 }
 
 func newRootCmd() *cobra.Command {
@@ -66,8 +102,11 @@ func newVersionCmd() *cobra.Command {
 		Short: "Print the monitaurus version",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			// The first line is the stable contract; the build
+			// provenance that follows is additive.
 			cmd.Printf("monitaurus %s %s/%s %s\n",
 				version(), runtime.GOOS, runtime.GOARCH, runtime.Version())
+			cmd.Printf("commit %s\nbuilt %s\n", commit(), date())
 			return nil
 		},
 	}

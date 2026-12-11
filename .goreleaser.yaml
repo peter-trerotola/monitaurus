@@ -1,0 +1,211 @@
+version: 2
+
+project_name: monitaurus
+
+before:
+  hooks:
+    - go mod download
+
+builds:
+  - id: monitaurus
+    main: ./cmd/monitaurus
+    binary: monitaurus
+    env:
+      # A static binary is the whole point: it has to run on scratch.
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+      - windows
+    goarch:
+      - amd64
+      - arm64
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+      - -X main.Version={{ .Version }}
+      - -X main.Commit={{ .ShortCommit }}
+      - -X main.Date={{ .Date }}
+
+universal_binaries:
+  - id: monitaurus-macos
+    ids:
+      - monitaurus
+    name_template: monitaurus
+    replace: true
+
+archives:
+  - id: default
+    ids:
+      - monitaurus
+      - monitaurus-macos
+    formats:
+      - tar.gz
+    format_overrides:
+      - goos: windows
+        formats:
+          - zip
+    name_template: >-
+      {{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}
+    files:
+      - LICENSE
+      - README.md
+
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256
+
+snapshot:
+  version_template: "{{ incpatch .Version }}-snapshot"
+
+changelog:
+  use: github
+  sort: asc
+  filters:
+    exclude:
+      - "^docs:"
+      - "^test:"
+      - "^chore:"
+      - "^ci:"
+      - "^style:"
+      - "^refactor\\(test\\):"
+      - "Merge pull request"
+      - "Merge branch"
+  groups:
+    - title: Features
+      regexp: '^.*?feat(\([[:word:]\-\.\/]+\))??!?:.+$'
+      order: 0
+    - title: Fixes
+      regexp: '^.*?fix(\([[:word:]\-\.\/]+\))??!?:.+$'
+      order: 1
+    - title: Others
+      order: 999
+
+nfpms:
+  - id: packages
+    ids:
+      - monitaurus
+    package_name: monitaurus
+    vendor: Peter Trerotola
+    homepage: https://github.com/petertrerotola/monitaurus
+    maintainer: Peter Trerotola <peter.trerotola@gmail.com>
+    description: |-
+      monitaurus is a single-binary Go CLI that lets AI agents wait for
+      external events without burning tokens.
+    license: MIT
+    formats:
+      - deb
+      - rpm
+    bindir: /usr/bin
+    section: utils
+    contents:
+      - src: LICENSE
+        dst: /usr/share/doc/monitaurus/LICENSE
+      - src: README.md
+        dst: /usr/share/doc/monitaurus/README.md
+
+brews:
+  - name: monitaurus
+    ids:
+      - default
+    repository:
+      owner: petertrerotola
+      name: homebrew-monitaurus
+      branch: main
+      token: "{{ .Env.GITHUB_TOKEN }}"
+    commit_author:
+      name: monitaurus-bot
+      email: peter.trerotola@gmail.com
+    commit_msg_template: "chore(brew): monitaurus {{ .Tag }}"
+    directory: Formula
+    homepage: https://github.com/petertrerotola/monitaurus
+    description: Wait for external events without burning agent tokens
+    license: MIT
+    # The tap repository has to exist before a release can push to it.
+    skip_upload: auto
+    test: |
+      system "#{bin}/monitaurus", "version"
+
+scoops:
+  - name: monitaurus
+    ids:
+      - default
+    repository:
+      owner: petertrerotola
+      name: scoop-monitaurus
+      branch: main
+      token: "{{ .Env.GITHUB_TOKEN }}"
+    commit_author:
+      name: monitaurus-bot
+      email: peter.trerotola@gmail.com
+    commit_msg_template: "chore(scoop): monitaurus {{ .Tag }}"
+    homepage: https://github.com/petertrerotola/monitaurus
+    description: Wait for external events without burning agent tokens
+    license: MIT
+    skip_upload: auto
+
+dockers:
+  - id: monitaurus-amd64
+    ids:
+      - monitaurus
+    goos: linux
+    goarch: amd64
+    dockerfile: Dockerfile
+    use: buildx
+    image_templates:
+      - "ghcr.io/petertrerotola/monitaurus:{{ .Version }}-amd64"
+      - "ghcr.io/petertrerotola/monitaurus:latest-amd64"
+    build_flag_templates:
+      - "--platform=linux/amd64"
+      - "--pull"
+      - "--label=org.opencontainers.image.title={{ .ProjectName }}"
+      - "--label=org.opencontainers.image.description=Wait for external events without burning agent tokens"
+      - "--label=org.opencontainers.image.version={{ .Version }}"
+      - "--label=org.opencontainers.image.revision={{ .FullCommit }}"
+      - "--label=org.opencontainers.image.created={{ .Date }}"
+      - "--label=org.opencontainers.image.source=https://github.com/petertrerotola/monitaurus"
+      - "--label=org.opencontainers.image.licenses=MIT"
+  - id: monitaurus-arm64
+    ids:
+      - monitaurus
+    goos: linux
+    goarch: arm64
+    dockerfile: Dockerfile
+    use: buildx
+    image_templates:
+      - "ghcr.io/petertrerotola/monitaurus:{{ .Version }}-arm64"
+      - "ghcr.io/petertrerotola/monitaurus:latest-arm64"
+    build_flag_templates:
+      - "--platform=linux/arm64"
+      - "--pull"
+      - "--label=org.opencontainers.image.title={{ .ProjectName }}"
+      - "--label=org.opencontainers.image.description=Wait for external events without burning agent tokens"
+      - "--label=org.opencontainers.image.version={{ .Version }}"
+      - "--label=org.opencontainers.image.revision={{ .FullCommit }}"
+      - "--label=org.opencontainers.image.created={{ .Date }}"
+      - "--label=org.opencontainers.image.source=https://github.com/petertrerotola/monitaurus"
+      - "--label=org.opencontainers.image.licenses=MIT"
+
+docker_manifests:
+  - name_template: "ghcr.io/petertrerotola/monitaurus:{{ .Version }}"
+    image_templates:
+      - "ghcr.io/petertrerotola/monitaurus:{{ .Version }}-amd64"
+      - "ghcr.io/petertrerotola/monitaurus:{{ .Version }}-arm64"
+  - name_template: "ghcr.io/petertrerotola/monitaurus:latest"
+    image_templates:
+      - "ghcr.io/petertrerotola/monitaurus:latest-amd64"
+      - "ghcr.io/petertrerotola/monitaurus:latest-arm64"
+
+release:
+  github:
+    owner: petertrerotola
+    name: monitaurus
+  draft: false
+  prerelease: auto
+  footer: |
+    ---
+
+    Install with Homebrew (`brew install petertrerotola/monitaurus/monitaurus`),
+    Scoop (`scoop install monitaurus`), the `.deb`/`.rpm` packages above, or
+    `docker run --rm ghcr.io/petertrerotola/monitaurus:{{ .Version }} version`.
