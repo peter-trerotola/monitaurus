@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -107,6 +108,14 @@ func TestCancelKillsProcessGroup(t *testing.T) {
 	go func() { done <- src.Run(ctx, make(chan source.Observation, 1)) }()
 
 	pids := waitForPIDs(t, pidFile)
+	// A pid alone does not identify a process for long: Linux hands the
+	// number back out, and the probe below must not mistake whoever gets it
+	// next for the processes this test spawned. The start time pins the pid
+	// to this use of it.
+	bornAt := make([]string, len(pids))
+	for i, pid := range pids {
+		bornAt[i] = procField(pid, procStatStartTime)
+	}
 	cancel()
 
 	select {
@@ -127,13 +136,18 @@ func TestCancelKillsProcessGroup(t *testing.T) {
 	// lingers as a zombie, and signal 0 to a zombie still succeeds. So the
 	// probe asks whether the process is still running, which a zombie is
 	// not.
-	deadline := time.Now().Add(2 * time.Second)
-	for _, pid := range pids {
-		for !stopped(pid) && time.Now().Before(deadline) {
+	//
+	// Each pid gets its own budget: a shared deadline lets the first pid
+	// spend all of it and leaves the second none.
+	for i, pid := range pids {
+		deadline := time.Now().Add(5 * time.Second)
+		for !stopped(pid, bornAt[i]) {
+			if time.Now().After(deadline) {
+				t.Errorf("pid %d still running after cancel (state %q, comm %q)",
+					pid, procField(pid, procStatState), procComm(pid))
+				break
+			}
 			time.Sleep(10 * time.Millisecond)
-		}
-		if !stopped(pid) {
-			t.Errorf("pid %d still running after cancel", pid)
 		}
 	}
 
@@ -144,26 +158,70 @@ func TestCancelKillsProcessGroup(t *testing.T) {
 	}
 }
 
-// stopped reports whether pid is no longer a running process: either gone
-// outright, or a zombie awaiting an init that has not reaped it.
-func stopped(pid int) bool {
+// /proc/<pid>/stat field numbers, as numbered by proc(5).
+const (
+	procStatState     = 3
+	procStatStartTime = 22
+)
+
+// stopped reports whether pid is no longer a running instance of the process
+// the test spawned with start time bornAt: gone outright, a zombie awaiting an
+// init that has not reaped it, or a pid that has since been handed to somebody
+// else.
+func stopped(pid int, bornAt string) bool {
 	if errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) {
 		return true
 	}
-	// Linux only. Elsewhere there is no /proc, and also no non-reaping
-	// pid 1 to worry about, so ESRCH above is the whole answer.
+	if runtime.GOOS != "linux" {
+		// Elsewhere there is no /proc, and also no non-reaping pid 1 to
+		// worry about, so ESRCH above is the whole answer.
+		return false
+	}
+	state := procField(pid, procStatState)
+	if state == "" {
+		// No /proc entry: the kernel removes it when the process is
+		// reaped, so this says what ESRCH says. The kill probe above
+		// can still have caught it a moment earlier, while it was a
+		// zombie, and answering "still running" to that was wrong.
+		return true
+	}
+	if bornAt != "" && procField(pid, procStatStartTime) != bornAt {
+		// The pid was recycled, which means ours is long gone.
+		return true
+	}
+	// The kill probe cannot tell a zombie from a running process, and a
+	// zombie is not running.
+	return state == "Z"
+}
+
+// procField returns one field of /proc/<pid>/stat, numbered as in proc(5), or
+// "" if the pid has no entry. comm (field 2) may itself hold spaces and
+// parentheses, so the fields are counted from the last ')'.
+func procField(pid, n int) string {
 	raw, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "stat"))
 	if err != nil {
-		return false
+		return ""
 	}
-	// "<pid> (<comm>) <state> ..." — comm may itself hold spaces and
-	// parentheses, so the state is the first field after the last ')'.
 	i := strings.LastIndexByte(string(raw), ')')
 	if i < 0 {
-		return false
+		return ""
 	}
 	fields := strings.Fields(string(raw)[i+1:])
-	return len(fields) > 0 && fields[0] == "Z"
+	if n < procStatState || n-procStatState >= len(fields) {
+		return ""
+	}
+	return fields[n-procStatState]
+}
+
+// procComm returns the pid's command name, for failure messages: it says
+// whether a pid that is still alive is the process this test spawned or an
+// unrelated one that inherited the number.
+func procComm(pid int) string {
+	raw, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "comm"))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(raw))
 }
 
 // TestOverlapSkipsTicks drives the interval from the manual clock, so the skip

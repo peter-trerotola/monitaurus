@@ -305,6 +305,13 @@ func (s *Source) dial(ctx context.Context) (*websocket.Conn, error) {
 		HTTPClient: s.client,
 		HTTPHeader: s.headers,
 	})
+	// coder/websocket owns the real handshake body ("You never need to close
+	// resp.Body yourself"): on success it is nil, and on failure it has been
+	// replaced with the first 1KiB buffered in memory. Closing it here is a
+	// no-op that keeps the net/http contract explicit at the call site.
+	if resp != nil && resp.Body != nil {
+		defer func() { _ = resp.Body.Close() }()
+	}
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()

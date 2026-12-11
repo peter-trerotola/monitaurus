@@ -95,14 +95,13 @@ func TestCompileRegexInvalid(t *testing.T) {
 }
 
 func TestRegexMatcher(t *testing.T) {
-	m, err := match.CompileRegex(match.RegexSpec{
+	if _, err := match.CompileRegex(match.RegexSpec{
 		Pattern:    `version (?P<major>\d+)\.(?P<minor>\d+)`,
 		Extractors: []match.NamedExtractor{{Name: "whole", Expr: "0x"}},
-	})
-	if err == nil {
+	}); err == nil {
 		t.Fatalf("CompileRegex with a non-numeric, non-named group expr should fail")
 	}
-	m, err = match.CompileRegex(match.RegexSpec{
+	m, err := match.CompileRegex(match.RegexSpec{
 		Pattern:    `version (?P<major>\d+)\.(?P<minor>\d+)`,
 		Extractors: []match.NamedExtractor{{Name: "patch_source", Expr: "2"}},
 	})

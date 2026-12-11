@@ -227,7 +227,7 @@ func TestRealBinarySatisfiesAWait(t *testing.T) {
 			Extracted map[string]string `json:"extracted"`
 		} `json:"events"`
 	}
-	raw, _ := json.Marshal(map[string]json.RawMessage(out))
+	raw, _ := json.Marshal(out)
 	if err := json.Unmarshal(raw, &got); err != nil {
 		t.Fatalf("decode watch_result: %v", err)
 	}

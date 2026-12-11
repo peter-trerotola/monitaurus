@@ -29,8 +29,10 @@ type run struct {
 	done   chan error
 	cancel context.CancelFunc
 	// ended records that the test already collected Run's result, so the
-	// cleanup does not wait for a second one.
-	ended bool
+	// cleanup does not wait for a second one. result holds that collected
+	// value for whoever asks next.
+	ended  bool
+	result error
 }
 
 // start runs s until the test ends or [run.stop] is called.
@@ -54,12 +56,27 @@ func start(t *testing.T, s *grpcsrc.Source) *run {
 }
 
 // next waits for one observation.
+//
+// Observations already buffered always win over Run's result. A source that
+// finishes before the test has consumed its output leaves both channels ready
+// at once, and a plain select over the two picks between them at random, so
+// reading them in one select would discard emitted observations whenever the
+// source outran the test.
 func (r *run) next(t *testing.T) source.Observation {
 	t.Helper()
+	if obs, ok := r.buffered(); ok {
+		return obs
+	}
 	select {
 	case obs := <-r.out:
 		return obs
 	case err := <-r.done:
+		r.ended, r.result = true, err
+		// Run may have emitted and finished between the check above
+		// and this receive, so the buffer gets the last word.
+		if obs, ok := r.buffered(); ok {
+			return obs
+		}
 		t.Fatalf("Run returned %v before emitting an observation", err)
 		return source.Observation{}
 	case <-time.After(recvTimeout):
@@ -68,12 +85,26 @@ func (r *run) next(t *testing.T) source.Observation {
 	}
 }
 
+// buffered takes one already-emitted observation without blocking.
+func (r *run) buffered() (source.Observation, bool) {
+	select {
+	case obs := <-r.out:
+		return obs, true
+	default:
+		return source.Observation{}, false
+	}
+}
+
 // wait returns the error Run finished with.
 func (r *run) wait(t *testing.T) error {
 	t.Helper()
+	if r.ended {
+		// Already collected, by next() racing Run to the finish.
+		return r.result
+	}
 	select {
 	case err := <-r.done:
-		r.ended = true
+		r.ended, r.result = true, err
 		return err
 	case <-time.After(recvTimeout):
 		t.Fatalf("timed out waiting for Run to return")

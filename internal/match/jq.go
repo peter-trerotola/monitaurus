@@ -2,6 +2,7 @@ package match
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/itchyny/gojq"
@@ -127,7 +128,8 @@ func jqTruthy(code *gojq.Code, input any) (bool, error) {
 			return truthy, nil
 		}
 		if err, isErr := v.(error); isErr {
-			if halt, ok := err.(*gojq.HaltError); ok && halt.Value() == nil {
+			var halt *gojq.HaltError
+			if errors.As(err, &halt) && halt.Value() == nil {
 				return truthy, nil
 			}
 			return false, fmt.Errorf("jq matcher: %w", err)
@@ -142,20 +144,21 @@ func jqTruthy(code *gojq.Code, input any) (bool, error) {
 
 // jqExtract renders the first output of code as a set of extracted fields.
 func jqExtract(code *gojq.Code, input any) (map[string]string, error) {
-	iter := code.Run(input)
-	for {
-		v, ok := iter.Next()
-		if !ok {
+	// Only the first output is ever consulted, so this reads one value
+	// rather than looping: a loop here would be unconditionally terminated
+	// on its first pass.
+	v, ok := code.Run(input).Next()
+	if !ok {
+		return nil, nil
+	}
+	if err, isErr := v.(error); isErr {
+		var halt *gojq.HaltError
+		if errors.As(err, &halt) && halt.Value() == nil {
 			return nil, nil
 		}
-		if err, isErr := v.(error); isErr {
-			if halt, ok := err.(*gojq.HaltError); ok && halt.Value() == nil {
-				return nil, nil
-			}
-			return nil, fmt.Errorf("jq matcher: extract: %w", err)
-		}
-		return fieldsFromValue(v)
+		return nil, fmt.Errorf("jq matcher: extract: %w", err)
 	}
+	return fieldsFromValue(v)
 }
 
 // fieldsFromValue turns a decoded JSON value into extracted fields: an object
@@ -193,7 +196,11 @@ func flatten(v any) (string, error) {
 	}
 	b, err := json.Marshal(v)
 	if err != nil {
-		return fmt.Sprint(v), nil
+		// Intentional: a value jq produced but encoding/json cannot
+		// render is still worth reporting, and an unrenderable
+		// extracted field must never fail the whole match. Go's own
+		// formatting is the fallback.
+		return fmt.Sprint(v), nil //nolint:nilerr // deliberate best-effort rendering fallback
 	}
 	return string(b), nil
 }

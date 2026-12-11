@@ -402,7 +402,10 @@ func hasGlobMeta(p string) bool { return strings.ContainsAny(p, "*?[{") }
 func (s *Source) scan(ctx context.Context, out chan<- source.Observation) error {
 	for _, path := range s.matches() {
 		if err := ctx.Err(); err != nil {
-			return nil
+			// Cancellation is a clean stop, not a scan failure: the
+			// caller asked us to go away, so the partial scan is
+			// reported as success.
+			return nil //nolint:nilerr // intentional: cancellation is a clean stop
 		}
 		if err := s.process(ctx, out, path); err != nil {
 			return err
@@ -534,9 +537,10 @@ func (s *Source) readContent(ctx context.Context, out chan<- source.Observation,
 		Body:   data,
 		Meta:   map[string]string{"size": strconv.FormatInt(fi.Size(), 10)},
 	}
-	if err := emit(ctx, out, obs); err != nil {
-		return nil
-	}
+	// emit fails only when ctx is cancelled, which is a clean stop: the
+	// file's state is already recorded, so a dropped observation on the way
+	// out is not a processing failure.
+	_ = emit(ctx, out, obs)
 	return nil
 }
 

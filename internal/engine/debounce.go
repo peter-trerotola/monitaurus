@@ -65,7 +65,6 @@ type batcher struct {
 	windows []time.Duration
 	pending [][]source.Observation
 	open    []bool
-	nextID  int
 }
 
 // newBatcher resolves the effective window for every condition. A zero window

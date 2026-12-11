@@ -130,7 +130,7 @@ func runSource(cmd *cobra.Command, rf *runFlags, d *sourceDef, so *sourceOpts, a
 func runEngine(cmd *cobra.Command, rf *runFlags, f *config.File, bc *buildCtx, watchForever bool) error {
 	quiet, _ := cmd.Root().PersistentFlags().GetBool("quiet")
 
-	diagnostics := io.Writer(cmd.ErrOrStderr())
+	diagnostics := cmd.ErrOrStderr()
 	if quiet {
 		diagnostics = io.Discard
 	}

@@ -151,11 +151,22 @@ func TestIdentityIsStable(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	if got, want := s.Identity(), "file:/var/log/app.log"; got != want {
+	got := s.Identity()
+	if want := "file:/var/log/app.log"; got != want {
 		t.Fatalf("Identity() = %q, want %q", got, want)
 	}
-	if s.Identity() != s.Identity() {
-		t.Fatal("Identity() is not stable")
+	// Stable across repeated calls on one source...
+	if again := s.Identity(); again != got {
+		t.Fatalf("Identity() = %q on a second call, want %q", again, got)
+	}
+	// ...and a function of the config alone, not of the instance: the
+	// engine dedupes state by identity across restarts.
+	other, err := New(Config{Path: "/var/log/app.log"})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	if other.Identity() != got {
+		t.Fatalf("Identity() = %q for an equivalent source, want %q", other.Identity(), got)
 	}
 }
 

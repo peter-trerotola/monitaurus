@@ -173,7 +173,10 @@ func (s *Source) Run(ctx context.Context, out chan<- source.Observation) error {
 	for {
 		err := s.stream(ctx, out)
 		if ctx.Err() != nil {
-			return nil
+			// Documented contract: Run streams until ctx is
+			// cancelled, and that shutdown is a clean stop. Whatever
+			// stream reported is just the torn-down connection.
+			return nil //nolint:nilerr // intentional: cancellation is a clean stop
 		}
 		if err == nil {
 			err = ErrStreamEnded
@@ -267,7 +270,10 @@ func (s *Source) consume(ctx context.Context, out chan<- source.Observation, bod
 		line, err := lines.readLine()
 		if err != nil {
 			if ctx.Err() != nil {
-				return nil
+				// Cancellation closes the body underneath the
+				// reader, so this read error is the shutdown
+				// itself, not a stream fault.
+				return nil //nolint:nilerr // intentional: cancellation is a clean stop
 			}
 			if errors.Is(err, io.EOF) {
 				// A clean close still loses the stream, so it

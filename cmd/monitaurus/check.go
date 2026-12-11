@@ -52,7 +52,7 @@ func newCheckCmd() *cobra.Command {
 // The error is already formatted one problem per line by config.ErrorList, so
 // it is printed verbatim rather than paraphrased.
 func reportProblems(cmd *cobra.Command, err error) error {
-	fmt.Fprintln(cmd.ErrOrStderr(), err)
+	_, _ = fmt.Fprintln(cmd.ErrOrStderr(), err)
 	return &exitError{code: exitUsage, silent: true}
 }
 

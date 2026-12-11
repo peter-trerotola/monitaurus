@@ -289,6 +289,6 @@ func hookSession(o *hookOpts) string {
 // subcommands run inside the agent's own shell, where a non-zero exit reads
 // as "your command failed" and derails the turn over a state file.
 func failOpen(cmd *cobra.Command, err error) error {
-	fmt.Fprintln(cmd.ErrOrStderr(), "monitaurus hook:", err)
+	_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "monitaurus hook:", err)
 	return nil
 }

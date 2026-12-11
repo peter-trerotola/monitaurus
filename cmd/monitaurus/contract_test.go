@@ -715,7 +715,7 @@ func TestWatchStreamsThenStopsCleanly(t *testing.T) {
 		t.Fatalf("open for append: %v", err)
 	}
 	for i := range 3 {
-		if _, err := f.WriteString(fmt.Sprintf("tick %d\n", i)); err != nil {
+		if _, err := fmt.Fprintf(f, "tick %d\n", i); err != nil {
 			t.Fatalf("append: %v", err)
 		}
 		time.Sleep(150 * time.Millisecond)
