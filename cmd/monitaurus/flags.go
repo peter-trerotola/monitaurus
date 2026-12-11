@@ -60,6 +60,14 @@ func registerRunFlags(f *pflag.FlagSet, rf *runFlags) {
 	f.BoolVar(&rf.any, "any", false, "finish as soon as one condition matches")
 	f.BoolVar(&rf.all, "all", false, "finish only once every condition has matched")
 
+	registerMatcherFlags(f, rf)
+}
+
+// registerMatcherFlags adds the matcher surface alone. It is separate from
+// [registerRunFlags] so that `match`, which tests a matcher set against a
+// captured sample and runs nothing, offers exactly the same flags — spelling,
+// repeatability and help text included — as the `wait` it is rehearsing for.
+func registerMatcherFlags(f *pflag.FlagSet, rf *runFlags) {
 	f.StringVar(&rf.regex, "regex", "", "match the body against a regular expression")
 	f.StringVar(&rf.jq, "jq", "", "match the body against a jq expression")
 	f.StringVar(&rf.css, "css", "", "match the body against a CSS selector")
@@ -69,6 +77,11 @@ func registerRunFlags(f *pflag.FlagSet, rf *runFlags) {
 	f.BoolVar(&rf.negate, "negate", false, "invert the matchers")
 	f.StringArrayVar(&rf.extract, "extract", nil, "attach an extracted field, as name=expr (repeatable)")
 }
+
+// matcherFlagNames are the flags [registerMatcherFlags] adds, in help order.
+// `match` walks the list to tell a caller that mixing -c with matcher flags
+// describes two different matcher sets.
+var matcherFlagNames = []string{"regex", "jq", "css", "jsonpath", "glob", "status", "negate", "extract"}
 
 // mode resolves --any/--all into the mode string config and the engine use.
 // An empty result leaves whatever the document said in place.
