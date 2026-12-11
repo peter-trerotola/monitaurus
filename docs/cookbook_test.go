@@ -158,6 +158,15 @@ type fixture struct {
 // fence with no entry here fails the suite, so adding a recipe to the
 // documentation forces a decision about testing it.
 var fixtures = map[string]fixture{
+	// `match` needs no fake at all: the sample is written into the recipe.
+	// Its stdout is a verdict rather than an event stream, so wantNDJSON
+	// stays off and the documented line is asserted verbatim instead.
+	"match-jq": {
+		wantStdout: `{"matched":true,"extracted":{"version":"1.4.2"}}`,
+	},
+	"match-regex": {
+		wantStdout: "{\"matched\":true}\nexit 0",
+	},
 	"gh-actions-exec": {
 		setup:      fakeGH(`[{"status":"completed","conclusion":"success"}]`, `gh run list --repo octocat/hello-world --workflow ci.yml --limit 1 --json status,conclusion`),
 		wantNDJSON: true,
@@ -663,7 +672,9 @@ func knownFlags(t *testing.T) map[string]bool {
 		{"version"}, {"sources"}, {"check"}, {"serve"},
 		{"hook"}, {"hook", "stop"}, {"hook", "pretooluse"},
 		{"hook", "register"}, {"hook", "ack"}, {"hook", "list"},
-		{"wait"}, {"watch"},
+		{"wait"}, {"watch"}, {"match"},
+		{"auth"}, {"auth", "slack"},
+		{"skill"}, {"skill", "install"},
 	}
 	for _, src := range sourceNames(t) {
 		commands = append(commands, []string{"wait", src}, []string{"watch", src})

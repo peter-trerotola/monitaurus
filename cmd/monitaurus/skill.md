@@ -42,6 +42,28 @@ it exits.
    monitaurus hook ack --run-id deploy-done
    ```
 
+## Test your filter first
+
+A wrong `--jq` costs you the entire timeout before you find out. If you can
+get one sample of the payload, prove the filter against it in a second:
+`match` takes the same matcher flags as `wait` and answers immediately.
+
+```
+monitaurus match --jq '.state == "done"' --extract version=.version
+monitaurus match --regex 'ERROR|panic' --input /tmp/app.log
+monitaurus match --status 2xx --meta status=503
+monitaurus match --glob '**/*.log' --target /var/log/app/app.log
+monitaurus match -c checks.yaml --name checks-green
+```
+
+The sample body comes from stdin or `--input FILE`, so piping works:
+`gh pr checks 42 --json state | monitaurus match --jq 'all(.[]; .state=="SUCCESS")'`.
+
+One verdict line goes to stdout — `{"matched":true,"extracted":{…}}` — and the
+exit code is the answer: **0 matched, 1 did not match, 2 the pattern would not
+compile** (the message says which one and why). Paste the filter that printed
+`"matched":true` straight into your `wait`.
+
 ## One-liners per source
 
 ```
@@ -66,5 +88,9 @@ monitaurus watch file --path app.log --regex ERROR
   `monitaurus wait -c checks.yaml --any` (first to fire wins) or `--all`.
   Validate with `monitaurus check -c checks.yaml` first.
 - `monitaurus sources` lists every source and its flags as JSON.
+- No Slack app yet? `monitaurus auth slack` prints the app manifest to paste,
+  takes the two tokens on the terminal (never as arguments), stores them in the
+  OS keychain and proves them against `auth.test`. Then refer to them as
+  `--token keychain:monitaurus/slack-bot`.
 - Deep recipes live in the repo's `docs/cookbook.md`; an MCP surface
   (`monitaurus serve`) exists for harnesses that prefer tools over Bash.

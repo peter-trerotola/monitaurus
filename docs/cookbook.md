@@ -14,7 +14,8 @@ The recipes marked **executed by tests** are run verbatim against local fakes
 by `docs/cookbook_test.go`, which parses the fences out of this file. If a flag
 in this document stops existing, that test fails.
 
-Jump to: [GitHub Actions](#wait-for-a-github-actions-run) ·
+Jump to: [Filter dry-run](#prove-a-filter-before-you-wait) ·
+[GitHub Actions](#wait-for-a-github-actions-run) ·
 [PR review](#wait-for-a-pull-request-review) ·
 [Deploy health](#wait-for-a-deploy-endpoint-to-go-green) ·
 [Log errors](#watch-a-log-for-errors) ·
@@ -28,6 +29,72 @@ Jump to: [GitHub Actions](#wait-for-a-github-actions-run) ·
 [Claude Code](#the-claude-code-background-bash-pattern) ·
 [MCP](#register-monitaurus-as-an-mcp-server) ·
 [Config files](#describe-a-run-in-a-config-file)
+
+## Prove a filter before you wait
+
+**Needs credentials:** no.
+
+Every other recipe here has a matcher in it, and a matcher that is subtly
+wrong is the expensive kind of mistake: the wait runs to its full `--timeout`
+and then reports that nothing happened, which looks exactly like the event
+never happening. `monitaurus match` takes the same matcher flags as `wait` and
+answers against a sample you already have, now.
+
+Pipe a payload in and ask the same jq question the wait will ask:
+
+<!-- test: match-jq -->
+```sh
+echo '{"state":"done","version":"1.4.2"}' |
+  monitaurus match --jq '.state == "done"' --extract version=.version
+```
+
+```console
+{"matched":true,"extracted":{"version":"1.4.2"}}
+```
+
+**Executed by tests.** The exit code is the answer — 0 matched, 1 did not
+match, 2 the pattern would not compile — so a script can branch on it, and so
+can you:
+
+<!-- test: match-regex -->
+```sh
+printf 'boot ok\nERROR connection pool exhausted\n' | monitaurus match --regex 'ERROR|panic'
+echo "exit $?"
+```
+
+```console
+{"matched":true}
+exit 0
+```
+
+**Executed by tests.** The body is read from stdin, or from `--input FILE`.
+Two flags stand in for what a real source would have attached: `--meta
+status=503` supplies the metadata `--status` reads (`exit_code` likewise, for
+the `exec` source), and `--target` supplies the thing `--glob` tests.
+
+```console
+$ monitaurus match --status 2xx --meta status=503 </dev/null
+{"matched":false}
+$ echo $?
+1
+$ monitaurus match --glob '**/*.log' --target /var/log/app/app.log </dev/null
+{"matched":true,"extracted":{"target":"/var/log/app/app.log"}}
+$ echo '{"state":"running"}' | monitaurus match --jq '.state == "don'
+monitaurus: matcher 0: jq matcher: expression ".state == \"don": unterminated string literal
+$ echo $?
+2
+```
+
+A matcher set already written down in a config file can be tried the same way,
+without the source it belongs to being touched:
+
+```sh
+gh pr checks 42 --json state | monitaurus match -c ci.yaml --name checks-green
+```
+
+When the verdict says `"matched":true`, paste the matcher flags into the
+`wait` unchanged. That is the point of sharing the flag surface: nothing is
+re-typed, so nothing is re-broken.
 
 ## Wait for a GitHub Actions run
 
@@ -465,6 +532,40 @@ github.yaml: ok, 2 condition(s)
 **Needs credentials:** yes — a bot token as `--token env:SLACK_BOT_TOKEN`, and
 optionally an app-level token as `--app-token env:SLACK_APP_TOKEN`. Never a
 literal: `xoxb-` is one of the prefixes `monitaurus check` refuses outright.
+
+No app yet? `monitaurus auth slack` is the guided setup: it prints the app
+manifest to paste into Slack's "From a manifest" flow, asks for the two tokens
+it produces *on the terminal* — never as arguments, so neither reaches a shell
+history or an agent's transcript — stores them in the OS keychain, and proves
+the bot token against `auth.test` before you depend on it.
+
+<!-- test: auth-slack syntax -->
+```sh
+monitaurus auth slack
+```
+
+```console
+Step 1 — create the Slack app
+=============================
+
+Open this URL, choose "From a manifest", pick your workspace, and paste the
+JSON below:
+
+  https://api.slack.com/apps?new_app=1
+…
+Step 2 — paste the Bot user OAuth token (xoxb-…):
+Step 2 — paste the App-level token (xapp-…):
+
+Step 3 — stored both tokens in the monitaurus keychain entry (slack-bot, slack-app).
+
+Slack accepted the bot token: Acme (T012AB3C4) as monitaurus (U0BOT123)
+```
+
+**Syntax-checked by tests** (it talks to real Slack). Afterwards the tokens are
+referred to by reference: `--token keychain:monitaurus/slack-bot --app-token
+keychain:monitaurus/slack-app`. On a machine with no keyring — a container, a
+CI runner — the command says so and prints the `env:` form instead rather than
+failing; `--no-store` asks for that on purpose.
 
 With an app token the source opens Socket Mode and Slack pushes messages the
 moment they are posted — no polling and no public endpoint. Without one it

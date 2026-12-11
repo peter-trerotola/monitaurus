@@ -82,6 +82,26 @@ release workflow, so they exist from the first tagged release onward; download
 the `.deb`/`.rpm` from the release's asset list, whose exact file names that
 release fixes.
 
+## Commands
+
+```sh
+monitaurus wait  <source> [flags]   # block until a condition holds, then exit
+monitaurus watch <source> [flags]   # report every match until stopped
+monitaurus wait -c run.yaml --any   # the same, from a config file
+monitaurus match --jq '.ok'         # try a matcher set on a sample, right now
+monitaurus check -c run.yaml        # validate a config file, run nothing
+monitaurus sources                  # the compiled-in sources, as JSON
+monitaurus auth slack               # guided Slack app setup, tokens to keychain
+monitaurus skill                    # print the agent guide; `install` writes it
+monitaurus hook pretooluse          # answer an agent hook on stdin
+monitaurus serve                    # MCP over stdio
+```
+
+`match` is the one command that observes nothing: it answers the question a
+`wait` would answer, against a payload you already have, so a wrong `--jq`
+costs a second instead of a whole `--timeout`. The matcher flags are the same
+ones `wait` takes, so a filter proved there pastes into the wait unchanged.
+
 ## Why this instead of a polling loop
 
 A polling loop is paid for in tokens. `while true; do gh pr checks; sleep 30;
