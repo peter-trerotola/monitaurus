@@ -1,0 +1,93 @@
+name: Feature request
+description: Something monitaurus should be able to wait for, or report, and cannot.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        monitaurus stays narrow on purpose: it devours event streams and emits
+        only the matching events. The strongest requests are the ones that make
+        it better at exactly that.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to wait for?
+      description: >-
+        Describe the wait, not the implementation. What external thing happens,
+        and what should the agent learn when it does?
+    validations:
+      required: true
+
+  - type: dropdown
+    id: source
+    attributes:
+      label: Which source does this concern?
+      multiple: true
+      options:
+        - file
+        - exec
+        - http
+        - sse
+        - ws
+        - grpc
+        - slack
+        - github
+        - a new source
+        - the event envelope / exit codes
+        - the CLI itself
+        - not source-specific
+    validations:
+      required: true
+
+  - type: dropdown
+    id: matcher
+    attributes:
+      label: Which matcher does this concern?
+      multiple: true
+      options:
+        - "--regex"
+        - "--jq"
+        - "--jsonpath"
+        - "--css"
+        - "--glob"
+        - "--status"
+        - "--extract"
+        - a new matcher
+        - no matcher involved
+    validations:
+      required: true
+
+  - type: textarea
+    id: harness
+    attributes:
+      label: Agent-harness context
+      description: >-
+        Which harness is doing the waiting — Claude Code, another agent
+        framework, a CI job, a shell script? How is monitaurus invoked from it,
+        and what does the harness do with the NDJSON line it gets back? This
+        context decides a lot about the right shape for a feature.
+      placeholder: |
+        Claude Code, invoked via the Bash tool; the stop hook blocks the turn
+        until the wait resolves, and the agent reads `extracted` to decide
+        what to do next.
+    validations:
+      required: true
+
+  - type: textarea
+    id: workaround
+    attributes:
+      label: What are you doing today instead?
+      description: >-
+        An existing source plus `--jq`, a wrapper script, a polling loop you
+        would like to delete.
+
+  - type: textarea
+    id: shape
+    attributes:
+      label: Proposed shape, if you have one
+      description: >-
+        A command line as you would like to type it, and the event you would
+        expect back. Note that the envelope is additive-only — a new field is
+        possible, changing an existing one is not.
+      render: shell

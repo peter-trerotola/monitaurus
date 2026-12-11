@@ -1,0 +1,103 @@
+name: Bug report
+description: monitaurus did something other than what it says it does.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. monitaurus is a CLI with a documented envelope
+        and a documented exit-code contract, so the most useful bug report is
+        a command line plus the exact lines it printed.
+
+        **Found a security problem instead?** Do not file it here — see
+        [SECURITY.md](https://github.com/peter-trerotola/monitaurus/blob/main/SECURITY.md).
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened, and what did you expect instead?
+      placeholder: |
+        I expected a `match` event when the log line appeared, but the process
+        waited until the timeout.
+    validations:
+      required: true
+
+  - type: textarea
+    id: command
+    attributes:
+      label: The command line
+      description: >-
+        The full invocation, **with every credential redacted** — replace tokens
+        and URLs containing secrets with `REDACTED`. If you cannot reproduce it
+        without a private endpoint, describe the endpoint's behaviour instead.
+      render: shell
+      placeholder: |
+        monitaurus wait file --path /tmp/app.log --regex 'ERROR' --timeout 10m
+    validations:
+      required: true
+
+  - type: textarea
+    id: output
+    attributes:
+      label: The NDJSON output
+      description: >-
+        Everything monitaurus printed — the `open`/`match`/`done` lines from
+        stdout, and the `log`/`error` lines from stderr if there were any.
+      render: json
+      placeholder: |
+        {"event":"open","ts":"2026-12-11T03:49:24.858496Z","condition":"default"}
+        {"event":"done","ts":"2026-12-11T03:59:24.858496Z","exit_code":124,"reason":"timeout"}
+    validations:
+      required: true
+
+  - type: input
+    id: exit-code
+    attributes:
+      label: Exit code
+      description: "`echo $?` right after the run."
+      placeholder: "124"
+    validations:
+      required: true
+
+  - type: input
+    id: platform
+    attributes:
+      label: OS and architecture
+      placeholder: "macOS 15.1, arm64 / Ubuntu 24.04, amd64 / Windows 11, amd64"
+    validations:
+      required: true
+
+  - type: textarea
+    id: version
+    attributes:
+      label: Version
+      description: "The output of `monitaurus version` — all of it, not just the tag."
+      render: shell
+      placeholder: |
+        $ monitaurus version
+    validations:
+      required: true
+
+  - type: dropdown
+    id: install
+    attributes:
+      label: How was it installed?
+      options:
+        - go install
+        - release archive
+        - .deb / .rpm
+        - Docker (ghcr.io)
+        - Homebrew
+        - Scoop
+        - built from source
+        - other
+    validations:
+      required: true
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else
+      description: >-
+        A minimal reproduction, the shape of the data the source was serving,
+        or whether it reproduces every time.
