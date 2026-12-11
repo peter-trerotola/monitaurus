@@ -31,19 +31,25 @@ type gatedSource struct {
 	name string
 	in   chan source.Observation
 	ack  chan struct{}
+	// stopped is closed when Run returns, which is how [gatedSource.send]
+	// tells "the engine is not taking this yet" apart from "the engine has
+	// finished and will never take anything again".
+	stopped chan struct{}
 }
 
 func newGatedSource(name string) *gatedSource {
 	return &gatedSource{
-		name: name,
-		in:   make(chan source.Observation),
-		ack:  make(chan struct{}),
+		name:    name,
+		in:      make(chan source.Observation),
+		ack:     make(chan struct{}),
+		stopped: make(chan struct{}),
 	}
 }
 
 func (g *gatedSource) Identity() string { return g.name }
 
 func (g *gatedSource) Run(ctx context.Context, out chan<- source.Observation) error {
+	defer close(g.stopped)
 	for {
 		select {
 		case <-ctx.Done():
@@ -65,15 +71,24 @@ func (g *gatedSource) Run(ctx context.Context, out chan<- source.Observation) er
 
 // send hands one observation to the engine and waits until its fan-in has
 // taken delivery.
+//
+// An observation that satisfies the run is a legitimate second outcome: the
+// engine takes it, finishes, and cancels the source's context before the ack
+// is read, so Run returns without acking. Waiting on stopped as well as on
+// ack is what keeps that from looking like a lost observation — the handover
+// happened either way, and the run's own result is the assertion that matters.
 func (g *gatedSource) send(t *testing.T, o source.Observation) {
 	t.Helper()
 	select {
 	case g.in <- o:
+	case <-g.stopped:
+		return
 	case <-time.After(30 * time.Second):
 		t.Fatalf("engine never read observation %q", o.ID)
 	}
 	select {
 	case <-g.ack:
+	case <-g.stopped:
 	case <-time.After(30 * time.Second):
 		t.Fatalf("engine never accepted observation %q", o.ID)
 	}

@@ -142,6 +142,10 @@ func TestPluginReadmeDocumentsTheUsagePattern(t *testing.T) {
 	}
 }
 
+// normalizeEOL rewrites CRLF line endings to LF so a text comparison does not
+// depend on how git checked the file out.
+func normalizeEOL(s string) string { return strings.ReplaceAll(s, "\r\n", "\n") }
+
 // TestPluginSkillCommandsExist parses every fenced `monitaurus …` line in the
 // plugin's SKILL.md and resolves its subcommand path and flags against the
 // real command tree, so the skill cannot drift from the binary.
@@ -150,11 +154,15 @@ func TestPluginSkillCommandsExist(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read SKILL.md: %v", err)
 	}
-	if !strings.HasPrefix(string(raw), "---\n") || !strings.Contains(string(raw), "\ndescription:") {
+	// Line endings are normalised first: a clone that checked the file out
+	// with CRLF (Windows with core.autocrlf on, and no .gitattributes) is
+	// a misconfiguration, not a broken skill.
+	doc := normalizeEOL(string(raw))
+	if !strings.HasPrefix(doc, "---\n") || !strings.Contains(doc, "\ndescription:") {
 		t.Fatal("SKILL.md is missing its frontmatter name/description block")
 	}
 	root := newRootCmd()
-	for _, line := range strings.Split(string(raw), "\n") {
+	for _, line := range strings.Split(doc, "\n") {
 		line = strings.TrimSpace(line)
 		if !strings.HasPrefix(line, "monitaurus ") {
 			continue
