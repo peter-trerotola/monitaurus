@@ -122,8 +122,11 @@ brews:
     homepage: https://github.com/peter-trerotola/monitaurus
     description: Wait for external events without burning agent tokens
     license: MIT
-    # The tap repository has to exist before a release can push to it.
-    skip_upload: auto
+    # The tap repository has to exist before a release can push to it, and the
+    # workflow's default GITHUB_TOKEN is scoped to this repository only, so a
+    # cross-repo push would fail the whole release.
+    # flip to auto + add TAP_GITHUB_TOKEN once the tap/bucket repos have a PAT
+    skip_upload: "true"
     test: |
       system "#{bin}/monitaurus", "version"
 
@@ -143,7 +146,9 @@ scoops:
     homepage: https://github.com/peter-trerotola/monitaurus
     description: Wait for external events without burning agent tokens
     license: MIT
-    skip_upload: auto
+    # Same cross-repo constraint as the Homebrew tap above.
+    # flip to auto + add TAP_GITHUB_TOKEN once the tap/bucket repos have a PAT
+    skip_upload: "true"
 
 dockers:
   - id: monitaurus-amd64
@@ -206,6 +211,10 @@ release:
   footer: |
     ---
 
-    Install with Homebrew (`brew install peter-trerotola/monitaurus/monitaurus`),
-    Scoop (`scoop install monitaurus`), the `.deb`/`.rpm` packages above, or
+    Install from the archives or the `.deb`/`.rpm` packages above, with
+    `go install github.com/peter-trerotola/monitaurus/cmd/monitaurus@{{ .Tag }}`,
+    or with
     `docker run --rm ghcr.io/peter-trerotola/monitaurus:{{ .Version }} version`.
+
+    The Homebrew tap and Scoop bucket land once their repositories are
+    published.
