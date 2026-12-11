@@ -1,12 +1,12 @@
 module github.com/peter-trerotola/monitaurus
 
-go 1.25.4
+go 1.26
 
 require (
 	github.com/PuerkitoBio/goquery v1.10.3
 	github.com/andybalholm/cascadia v1.3.3
 	github.com/bmatcuk/doublestar/v4 v4.10.7
-	github.com/coder/websocket v1.8.13
+	github.com/coder/websocket v1.8.16
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/itchyny/gojq v0.12.17
 	github.com/ohler55/ojg v1.28.10
