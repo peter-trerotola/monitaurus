@@ -95,18 +95,25 @@ condition.
 | `exec` | command line, re-run each `--interval` | yes | yes | yes | — | — | — | no |
 | `http` | URL, polled each `--interval` | yes | yes | yes | yes | — | yes | no |
 | `sse` | event-stream URL | yes | yes | yes | — | — | — | yes |
+| `ws` | `ws`/`wss` URL | yes | yes | yes | — | — | — | yes |
+| `grpc` | `addr` plus `pkg.Service/Method` | yes | yes | yes | — | — | — | no |
 | `slack` | channel name or id | yes | yes | yes | — | — | — | no |
+| `github` | `owner/name` plus an event | yes | yes | yes | — | — | — | yes |
 
 `monitaurus sources` prints this as JSON, generated from the flag definitions
 themselves, and is the authority if this table and the binary ever disagree.
-Sources carry their own flags too — `--token`/`--header` for `http` and `sse`,
+Sources carry their own flags too — `--token`/`--header` for `http`, `sse` and
+`ws`, `--send`/`--ping-interval` for `ws`, `--method`/`--mode`/`--reflection`
+for `grpc`, `--event`/`--pr`/`--transport` for `github`,
 `--text-glob`/`--thread`/`--user` for `slack`, `--from-start`/`--mode` for
 `file`.
 
-The configuration-file schema additionally reserves the source kinds `ws`,
-`grpc` and `github`. Naming one in a config file passes validation and is then
-refused at startup with exit 2 (`source "ws" is not available in this build`)
-until its subcommand is registered in this binary.
+Five of the eight can be event-driven, delivering a message the moment one
+exists: `file` (filesystem notifications), `sse` and `ws` (open streams),
+`slack` with an app-level token (Socket Mode), and `grpc` in `--mode stream`.
+The others — `http`, `exec`, `github`, and `grpc` in `--mode poll` — poll on
+`--interval`, but they poll in one blocked process rather than in the agent's
+context window, which is the whole point.
 
 ## Exit codes
 

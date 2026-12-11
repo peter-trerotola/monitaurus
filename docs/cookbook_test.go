@@ -2,15 +2,12 @@
 //
 // Every command fence in cookbook.md that is preceded by a
 // `<!-- test: name [mode] -->` marker is executed or validated here, so the
-// cookbook cannot drift from the binary. Three modes:
+// cookbook cannot drift from the binary. Two modes:
 //
-//	run           the fence is executed verbatim against a local fake and
-//	              must produce the documented exit code and NDJSON
-//	syntax        the fence needs real credentials or the public internet,
-//	              so it is only parsed: every flag it names must exist
-//	unavailable   the fence documents a source the config schema accepts
-//	              but this build does not register, and must therefore
-//	              fail with exit 2 and say so
+//	run      the fence is executed verbatim against a local fake and must
+//	         produce the documented exit code and NDJSON
+//	syntax   the fence needs real credentials or the public internet, so it
+//	         is only parsed: every flag it names must exist
 //
 // A fence written in YAML is a fixture rather than a command: its first line
 // names the file it should be written to, and a recipe refers to it by marker
@@ -34,6 +31,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/coder/websocket"
 )
 
 // binDir holds the monitaurus binary built once for the whole package, on a
@@ -71,7 +70,7 @@ func TestMain(m *testing.M) {
 
 type fence struct {
 	name string
-	mode string // run, syntax, unavailable, or "" for an unmarked fence
+	mode string // run, syntax, or "" for an unmarked fence
 	lang string
 	body string
 	line int
@@ -155,9 +154,9 @@ type fixture struct {
 	wantStderr string
 }
 
-// fixtures covers every fence in the cookbook whose mode is run or
-// unavailable. A marked fence with no entry here fails the suite, so adding a
-// recipe to the documentation forces a decision about testing it.
+// fixtures covers every fence in the cookbook whose mode is run. A marked
+// fence with no entry here fails the suite, so adding a recipe to the
+// documentation forces a decision about testing it.
 var fixtures = map[string]fixture{
 	"gh-actions-exec": {
 		setup:      fakeGH(`[{"status":"completed","conclusion":"success"}]`, `gh run list --repo octocat/hello-world --workflow ci.yml --limit 1 --json status,conclusion`),
@@ -193,15 +192,22 @@ var fixtures = map[string]fixture{
 		files:      []string{"ci-config"},
 		wantStdout: "ok, 3 condition(s)",
 	},
+	"ws-subscribe": {
+		setup:      fakeWS,
+		wantNDJSON: true,
+		wantMatch:  true,
+	},
 	"ws-check": {
 		files:      []string{"ws-config"},
-		wantExit:   2,
-		wantStderr: `"ws" is not available in this build`,
+		wantStdout: "ok, 1 condition(s)",
 	},
 	"grpc-check": {
 		files:      []string{"grpc-config"},
-		wantExit:   2,
-		wantStderr: `"grpc" is not available in this build`,
+		wantStdout: "ok, 1 condition(s)",
+	},
+	"gh-config-check": {
+		files:      []string{"gh-config"},
+		wantStdout: "ok, 2 condition(s)",
 	},
 	"slack-check": {
 		files:      []string{"slack-config"},
@@ -265,6 +271,46 @@ func fakeLog(t *testing.T, dir string) map[string]string {
 	}()
 	t.Cleanup(func() { <-done })
 	return map[string]string{"/var/log/app/app.log": path}
+}
+
+// fakeWS stands in for the job-stream websocket: it reads the subscribe frame
+// the recipe sends and then pushes the job's progress, so the recipe's --send
+// is exercised rather than merely accepted.
+func fakeWS(t *testing.T, _ string) map[string]string {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer func() { _ = c.CloseNow() }()
+
+		ctx := r.Context()
+		if _, sub, err := c.Read(ctx); err != nil {
+			return
+		} else if !strings.Contains(string(sub), `"jobs/4821"`) {
+			t.Errorf("the recipe subscribed to %q, which is not the documented topic", sub)
+			return
+		}
+		for _, msg := range []string{
+			`{"type":"job.started","job":{"id":"4821"}}`,
+			`{"type":"job.progress","job":{"id":"4821","percent":60}}`,
+			`{"type":"job.finished","job":{"id":"4821","result":"passed"}}`,
+		} {
+			if err := c.Write(ctx, websocket.MessageText, []byte(msg)); err != nil {
+				return
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(100 * time.Millisecond):
+			}
+		}
+		<-ctx.Done()
+	}))
+	t.Cleanup(srv.Close)
+	return map[string]string{
+		"wss://api.example.com/v1/jobs/stream": "ws" + strings.TrimPrefix(srv.URL, "http") + "/v1/jobs/stream",
+	}
 }
 
 // fakeSSE serves the three-phase deploy stream the recipes describe.
@@ -331,7 +377,7 @@ func TestCookbookRecipes(t *testing.T) {
 			switch r.mode {
 			case "syntax":
 				runSyntax(t, r)
-			case "run", "unavailable":
+			case "run":
 				runRecipe(t, r, files)
 			default:
 				t.Fatalf("recipe %q: unknown mode %q", r.name, r.mode)

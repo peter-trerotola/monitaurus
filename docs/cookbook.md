@@ -16,6 +16,7 @@ Jump to: [GitHub Actions](#wait-for-a-github-actions-run) ·
 [SSE](#wait-for-an-sse-deploy-event) ·
 [WebSocket](#subscribe-to-a-websocket) ·
 [gRPC](#follow-a-grpc-server-stream) ·
+[GitHub API](#watch-github-without-shelling-out-to-gh) ·
 [Slack](#wait-for-a-slack-approval) ·
 [ntfy](#wait-for-an-ntfy-notification) ·
 [CI](#wait-inside-a-ci-job) ·
@@ -234,17 +235,38 @@ monitaurus wait sse --url https://deploy.example.com/events --count 2 --timeout 
 
 ## Subscribe to a websocket
 
-> **Requires a `ws` subcommand this build does not have.** The `ws` source is
-> implemented (`internal/source/wssrc`: liveness pings, one immediate
-> reconnect, `--send` re-sent on reconnect) and the config schema accepts
-> `source: ws`, but it is not registered in the CLI's source registry yet.
-> `monitaurus check -c` accepts the document below and reports
-> `source "ws" is not available in this build` with exit 2; it starts working
-> the moment the subcommand is registered, with no change to the document.
+**Needs credentials:** usually — `--token env:API_TOKEN`, which becomes an
+`Authorization: Bearer` handshake header.
 
-**Needs credentials:** usually — `token: env:API_TOKEN`.
+The `ws` source connects once, re-sends `--send` after every handshake, and
+turns each received message into one observation. It pings for liveness on
+`--ping-interval`, because a websocket that has gone quiet looks exactly like
+a healthy one with nothing to say; a ping that goes unanswered is treated as
+the stream dropping, and the connection is remade with the subscription
+re-sent.
 
-<!-- test: ws-config unavailable -->
+<!-- test: ws-subscribe -->
+```sh
+monitaurus wait ws \
+  --url wss://api.example.com/v1/jobs/stream \
+  --send '{"type":"subscribe","topic":"jobs/4821"}' \
+  --ping-interval 30s \
+  --jq '.type == "job.finished" and .job.id == "4821"' \
+  --extract result='.job.result' \
+  --timeout 20m
+```
+
+```json
+{"event":"match","ts":"2026-12-11T05:21:08.114Z","seq":1,"condition":"default","source":"ws","target":"wss://api.example.com/v1/jobs/stream","matched":{"default":"true"},"extracted":{"result":"passed"},"payload":{"type":"job.finished","job":{"id":"4821","result":"passed"}}}
+{"event":"done","ts":"2026-12-11T05:21:08.114Z","exit_code":0,"reason":"matched"}
+```
+
+**Executed by tests** against a local websocket server that pushes the
+subscription's messages back.
+
+The same wait as a document, with the credential this time:
+
+<!-- test: ws-config -->
 ```yaml
 # ws.yaml
 version: 1
@@ -256,31 +278,66 @@ conditions:
     source: ws
     url: wss://api.example.com/v1/jobs/stream
     send: '{"type":"subscribe","topic":"jobs/4821"}'
+    ping_interval: 30s
     token: env:API_TOKEN
     jq: '.type == "job.finished" and .job.id == "4821"'
 ```
 
-<!-- test: ws-check unavailable -->
+<!-- test: ws-check -->
 ```sh
 monitaurus check -c ws.yaml
 ```
 
-**Checked by tests**, which assert exactly the exit-2 "not available in this
-build" behaviour described above. Once registered, the flag form will be
-`monitaurus wait ws --url wss://... --send '...' --token env:API_TOKEN`.
+```console
+ws.yaml: ok, 1 condition(s)
+```
+
+**Checked by tests.**
 
 ## Follow a gRPC server stream
 
-> **Requires a `grpc` subcommand this build does not have**, exactly as for
-> `ws` above. `internal/source/grpcsrc` is implemented — it describes the
-> method at runtime from server reflection or a `protoc --descriptor_set_out`
-> file, polls a unary method or follows a server-streaming one, and sends the
-> token as an `authorization: Bearer` metadata header — and the config schema
-> accepts `source: grpc`, but the subcommand is not registered.
+**Needs credentials:** usually — `--token env:API_TOKEN`, sent as an
+`authorization: Bearer` metadata header and never written to an observation.
 
-**Needs credentials:** usually — `token: env:API_TOKEN`.
+No generated code is needed: the method is described at run time, either from
+the server's reflection service (`--reflection`) or from a descriptor file
+(`--proto api.pb`, as produced by `protoc --descriptor_set_out=api.pb`).
+`--mode stream` follows a server-streaming method and makes every pushed
+message an observation; `--mode poll` calls a unary method once per
+`--interval`. The default, `auto`, decides from the method's own shape.
 
-<!-- test: grpc-config unavailable -->
+<!-- test: grpc-stream syntax -->
+```sh
+monitaurus wait grpc \
+  --addr api.example.com:443 \
+  --method example.deploy.v1.Deployments/WatchRollout \
+  --request '{"rollout_id":"r-4821"}' \
+  --reflection --tls --mode stream \
+  --token env:API_TOKEN \
+  --jq '.state == "ROLLOUT_STATE_SUCCEEDED"' \
+  --timeout 30m
+```
+
+**Syntax-checked by tests**, since it wants a real gRPC server. The end of a
+server stream is a *retryable* error rather than a clean stop, because a
+monitor's stream is not meant to finish — the engine backs off and reopens it.
+
+The polling form, against a unary method described by a descriptor file:
+
+<!-- test: grpc-poll syntax -->
+```sh
+monitaurus wait grpc api.example.com:443 \
+  --method example.deploy.v1.Deployments/GetRollout \
+  --request '{"rollout_id":"r-4821"}' \
+  --proto api.pb --mode poll \
+  --token env:API_TOKEN \
+  --jq '.state == "ROLLOUT_STATE_SUCCEEDED"' \
+  --interval 10s --timeout 30m
+```
+
+**Syntax-checked by tests.** As a document:
+
+<!-- test: grpc-config -->
 ```yaml
 # grpc.yaml
 version: 1
@@ -291,20 +348,112 @@ conditions:
     source: grpc
     addr: api.example.com:443
     method: example.deploy.v1.Deployments/WatchRollout
-    send: '{"rollout_id":"r-4821"}'
+    mode: stream
+    request: '{"rollout_id":"r-4821"}'
+    reflection: true
     token: env:API_TOKEN
     jq: '.state == "ROLLOUT_STATE_SUCCEEDED"'
 ```
 
-<!-- test: grpc-check unavailable -->
+<!-- test: grpc-check -->
 ```sh
 monitaurus check -c grpc.yaml
 ```
 
-**Checked by tests.** A server-streaming method is opened once and every
-message pushed becomes an observation; the end of the stream is a retryable
-error, because a monitor's stream is not meant to finish. Use `proto:` instead
-of reflection when the server does not expose it.
+```console
+grpc.yaml: ok, 1 condition(s)
+```
+
+**Checked by tests.**
+
+## Watch GitHub without shelling out to `gh`
+
+**Needs credentials:** yes — but by default none of your own. With
+`--transport gh` (and under the default `auto`, whenever `gh` is on `PATH`)
+the source shells out to `gh api` and inherits whatever `gh auth login`
+already stored. `--transport rest` calls the REST API directly and wants
+`--token env:GITHUB_TOKEN`.
+
+This is the first-class version of the `exec` + `gh` recipe at the top of this
+file: one API call per tick, a baseline established on the first poll so that
+starting a watch never replays history, and an observation per newly seen item.
+`--event checks` is the exception that answers immediately when the rollup has
+already settled, which is what an agent asking "are the checks green" wants.
+
+<!-- test: gh-checks syntax -->
+```sh
+monitaurus wait github \
+  --repo acme/web --event checks --pr 4821 \
+  --jq '.state == "success"' \
+  --interval 30s --timeout 30m
+```
+
+**Syntax-checked by tests**, since it wants a real repository.
+
+A review arriving on a pull request. The `github` source is *discrete* — a
+newly seen review is itself the event — so a matcher is optional, and here one
+narrows it to an approval:
+
+<!-- test: gh-review syntax -->
+```sh
+monitaurus wait github acme/web \
+  --event review --pr 4821 \
+  --jq '.state == "APPROVED"' \
+  --extract reviewer='.user.login' \
+  --interval 30s --timeout 2h
+```
+
+**Syntax-checked by tests.**
+
+A release being published, over the REST transport with an explicit token, and
+with no matcher at all — "wake me when there is a new release":
+
+<!-- test: gh-release syntax -->
+```sh
+monitaurus wait github \
+  --repo acme/web --event release \
+  --transport rest --token env:GITHUB_TOKEN \
+  --interval 1m --timeout 24h
+```
+
+**Syntax-checked by tests.** The remaining events are `comment` (on a pull
+request or issue, with `--pr`) and `workflow-run`, which takes an optional
+`--workflow ci.yml` to watch one workflow rather than all of them:
+
+<!-- test: gh-config -->
+```yaml
+# github.yaml
+version: 1
+defaults:
+  timeout: 30m
+  interval: 30s
+conditions:
+  ci-finished:
+    source: github
+    repo: acme/web
+    event: workflow-run
+    workflow: ci.yml
+    transport: gh
+    jq: '.conclusion == "success"'
+  approved:
+    source: github
+    repo: acme/web
+    event: review
+    pr: 4821
+    token: env:GITHUB_TOKEN
+    jq: '.state == "APPROVED"'
+```
+
+<!-- test: gh-config-check -->
+```sh
+monitaurus check -c github.yaml
+```
+
+```console
+github.yaml: ok, 2 condition(s)
+```
+
+**Checked by tests.**
 
 ## Wait for a Slack approval
 
