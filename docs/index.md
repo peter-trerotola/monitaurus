@@ -47,6 +47,27 @@ Release archives for linux, macOS (universal) and Windows on amd64 and arm64,
 plus `.deb` and `.rpm` packages, are attached to
 [every release](https://github.com/peter-trerotola/monitaurus/releases/latest).
 
+```sh
+# Homebrew (macOS)
+brew install peter-trerotola/monitaurus/monitaurus
+```
+
+## Use with Claude Code
+
+The binary carries its own agent guide. Install it as a Claude Code skill
+with one command:
+
+```sh
+monitaurus skill install
+```
+
+That writes the guide to `~/.claude/skills/monitaurus/`, where Claude Code
+finds it in every project; `monitaurus skill` prints it to read first, and
+`--force` refreshes it after an upgrade. The full plugin — the skill plus a
+Stop hook that keeps the agent's turn alive during a wait and a PreToolUse
+hook that refuses hand-rolled polling loops — lives in
+[contrib/claude-code](https://github.com/peter-trerotola/monitaurus/tree/main/contrib/claude-code).
+
 ## Read next
 
 - **[Cookbook](cookbook.md)** — a copy-paste recipe per source/matcher pairing,

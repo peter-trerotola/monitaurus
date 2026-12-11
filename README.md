@@ -102,6 +102,28 @@ monitaurus serve                    # MCP over stdio
 costs a second instead of a whole `--timeout`. The matcher flags are the same
 ones `wait` takes, so a filter proved there pastes into the wait unchanged.
 
+## Use with Claude Code
+
+Two levels of integration, both optional:
+
+**Just the skill** — teaches the agent the background-wait pattern. One
+command, done:
+
+```
+monitaurus skill install
+```
+
+That writes the guide to `~/.claude/skills/monitaurus/SKILL.md`, where
+Claude Code picks it up automatically in every project. Read it first
+with `monitaurus skill`, and update it after upgrades with
+`monitaurus skill install --force`.
+
+**The full plugin** — the skill plus two hooks: a Stop hook that keeps
+the agent's turn alive while a registered wait is unacknowledged, and a
+PreToolUse hook that refuses hand-rolled `while … sleep` polling loops.
+Install it from [contrib/claude-code](contrib/claude-code/), which
+documents the one-liner.
+
 ## Why this instead of a polling loop
 
 A polling loop is paid for in tokens. `while true; do gh pr checks; sleep 30;
