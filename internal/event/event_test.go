@@ -233,7 +233,7 @@ func TestEncoderRedactsEveryStream(t *testing.T) {
 	var events, diags bytes.Buffer
 	enc := NewEncoder(&events, &diags)
 	enc.Redactor().Register("gh-token", "ghp_supersecret")
-	enc.Redactor().Register("slack", "xoxb-abc")
+	enc.Redactor().Register("api-token", "xoxb-abc")
 
 	match := New(KindMatch, fixedTS)
 	match.Extracted = map[string]string{"echoed": "token=ghp_supersecret"}
@@ -241,7 +241,7 @@ func TestEncoderRedactsEveryStream(t *testing.T) {
 	if err := enc.Encode(match); err != nil {
 		t.Fatalf("encode match: %v", err)
 	}
-	if err := enc.Encode(Log(fixedTS, "posting to slack with xoxb-abc")); err != nil {
+	if err := enc.Encode(Log(fixedTS, "posting to the api with xoxb-abc")); err != nil {
 		t.Fatalf("encode log: %v", err)
 	}
 
@@ -253,7 +253,7 @@ func TestEncoderRedactsEveryStream(t *testing.T) {
 	if !strings.Contains(events.String(), "[redacted:gh-token]") {
 		t.Errorf("event stream missing placeholder: %s", events.String())
 	}
-	if !strings.Contains(diags.String(), "[redacted:slack]") {
+	if !strings.Contains(diags.String(), "[redacted:api-token]") {
 		t.Errorf("diagnostic stream missing placeholder: %s", diags.String())
 	}
 }

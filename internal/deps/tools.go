@@ -15,6 +15,5 @@ import (
 	_ "github.com/fsnotify/fsnotify"
 	_ "github.com/itchyny/gojq"
 	_ "github.com/ohler55/ojg/oj"
-	_ "github.com/slack-go/slack"
 	_ "google.golang.org/protobuf/proto"
 )

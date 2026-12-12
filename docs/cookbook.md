@@ -23,11 +23,11 @@ Jump to: [Filter dry-run](#prove-a-filter-before-you-wait) ·
 [WebSocket](#subscribe-to-a-websocket) ·
 [gRPC](#follow-a-grpc-server-stream) ·
 [GitHub API](#watch-github-without-shelling-out-to-gh) ·
-[Slack](#wait-for-a-slack-approval) ·
+[MCP tools](#wait-on-any-mcp-server) ·
 [ntfy](#wait-for-an-ntfy-notification) ·
 [CI](#wait-inside-a-ci-job) ·
 [Claude Code](#the-claude-code-background-bash-pattern) ·
-[MCP](#register-monitaurus-as-an-mcp-server) ·
+[monitaurus as MCP](#register-monitaurus-as-an-mcp-server) ·
 [Config files](#describe-a-run-in-a-config-file)
 
 ## Prove a filter before you wait
@@ -527,111 +527,155 @@ github.yaml: ok, 2 condition(s)
 
 **Checked by tests.**
 
-## Wait for a Slack approval
+## Wait on any MCP server
 
-**Needs credentials:** yes — a bot token as `--token env:SLACK_BOT_TOKEN`, and
-optionally an app-level token as `--app-token env:SLACK_APP_TOKEN`. Never a
-literal: `xoxb-` is one of the prefixes `monitaurus check` refuses outright.
+**Needs credentials:** whatever the server needs, always as a reference.
+`--env NAME=env:NAME` for a stdio server, `--token env:NAME` for an endpoint.
+A literal is a validation error: `--env SLACK_TOKEN=xoxb-…` is refused before
+anything starts.
 
-No app yet? `monitaurus auth slack` is the guided setup: it prints the app
-manifest to paste into Slack's "From a manifest" flow, asks for the two tokens
-it produces *on the terminal* — never as arguments, so neither reaches a shell
-history or an agent's transcript — stores them in the OS keychain, and proves
-the bot token against `auth.test` before you depend on it.
+This is the widest recipe in the book, and it replaced the hand-built Slack
+source in v2. An MCP server is a uniform front door onto a service's API, and
+hundreds of them exist — Slack, Linear, Jira, Sentry, Grafana, GitHub,
+Postgres, your own. The `mcp` source calls one tool on one of them on an
+interval and treats the result as an observation, so anything an agent can
+*ask* becomes something monitaurus can *wait for*, with no new source to write.
 
-<!-- test: auth-slack syntax -->
+Three ways to say which server:
+
+| Flag | Means | When |
+| --- | --- | --- |
+| `--server-cmd '<command>'` | start a local server and speak stdio to it | the common case: `npx`, `uvx`, a binary |
+| `--url https://…/mcp` | call a streamable-HTTP endpoint | a self-hosted or vendor endpoint with a static token |
+| `--config-ref <file>#<server>` | reuse a server your agent already has | zero re-description: read it from `~/.claude.json`, `.mcp.json` or `~/.cursor/mcp.json` |
+
+Waiting for a Slack approval, which is what the old `slack` source did — only
+now it needs no custom Slack app, just a Slack MCP server:
+
+<!-- test: mcp-slack-approval -->
 ```sh
-monitaurus auth slack
-```
-
-```console
-Step 1 — create the Slack app
-=============================
-
-Open this URL, choose "From a manifest", pick your workspace, and paste the
-JSON below:
-
-  https://api.slack.com/apps?new_app=1
-…
-Step 2 — paste the Bot user OAuth token (xoxb-…):
-Step 2 — paste the App-level token (xapp-…):
-
-Step 3 — stored both tokens in the monitaurus keychain entry (slack-bot, slack-app).
-
-Slack accepted the bot token: Acme (T012AB3C4) as monitaurus (U0BOT123)
-```
-
-**Syntax-checked by tests** (it talks to real Slack). Afterwards the tokens are
-referred to by reference: `--token keychain:monitaurus/slack-bot --app-token
-keychain:monitaurus/slack-app`. On a machine with no keyring — a container, a
-CI runner — the command says so and prints the `env:` form instead rather than
-failing; `--no-store` asks for that on purpose.
-
-With an app token the source opens Socket Mode and Slack pushes messages the
-moment they are posted — no polling and no public endpoint. Without one it
-calls `conversations.history` once per `--interval`.
-
-`--text-glob` is a *source-side* filter: it decides which messages this source
-even looks at, and it is matched against the message text and against each URL
-in it, with and without the scheme — so `*github.com/acme/*/pull/*` matches a
-pull request link someone pasted. The matcher then decides whether a message
-that got through counts.
-
-<!-- test: slack-approval syntax -->
-```sh
-monitaurus wait slack \
-  --channel deploys \
-  --token env:SLACK_BOT_TOKEN \
-  --app-token env:SLACK_APP_TOKEN \
-  --text-glob '*github.com/acme/*/pull/4821*' \
-  --regex '(?i)\b(approved|lgtm|ship it)\b' \
-  --extract verdict=1 \
+monitaurus wait mcp \
+  --server-cmd 'npx -y slack-mcp-server' \
+  --env SLACK_MCP_XOXP_TOKEN=env:SLACK_MCP_XOXP_TOKEN \
+  --tool get_channel_history \
+  --args '{"channel_id":"C0123ABCD","limit":20}' \
+  --jq 'any(.messages[]?.text; test("(?i)\\b(approved|lgtm|ship it)\\b"))' \
+  --interval 30s \
   --timeout 4h
 ```
 
 ```json
-{"event":"match","ts":"2026-12-11T05:02:44.119Z","seq":1,"condition":"default","source":"slack","target":"deploys","matched":{"default":"true"},"extracted":{"verdict":"LGTM"},"payload":{"type":"message","user":"U024BE7LH","text":"LGTM https://github.com/acme/web/pull/4821","ts":"1797003764.000200"}}
+{"event":"match","ts":"2026-12-12T05:02:44.119Z","seq":1,"condition":"default","source":"mcp","target":"get_channel_history@slack-mcp-server","matched":{"default":"true"},"payload":{"messages":[{"user":"U024BE7LH","text":"ship it","ts":"1797003764.000200"}]}}
 ```
 
-**Syntax-checked by tests** (it needs a real workspace). `--extract verdict=1`
-is the regex matcher's own language: with `--regex` an extractor expression is
-a capture group's name or index, not a second pattern. `--thread <parent-ts>`
-narrows the watch to one thread and `--user` to one sender.
+**Executed by tests** against a local fake MCP server, the recipe run verbatim.
 
-Note which matchers the `slack` source accepts: `regex`, `jq` and `jsonpath`.
-Not `--glob`, which tests an observation's *target* — the channel, here — and
-so would only ever restate what `--channel` already said. Text matching is
-`--text-glob` or `--regex`.
+The same shape, pointed at something else — the only things that change are
+the server, the tool and the matcher:
 
-The config-file form carries the channel, the token and the matcher; the
-thread, user and text-glob filters are flag-only in this build:
+<!-- test: mcp-linear syntax -->
+```sh
+monitaurus wait mcp --server-cmd 'npx -y linear-mcp-server' --env LINEAR_API_KEY=env:LINEAR_API_KEY --tool list_issues --args '{"query":"ENG-4821"}' --jq 'any(.issues[]?; .state.name == "Done")' --timeout 2h
+```
 
-<!-- test: slack-config -->
+**Syntax-checked by tests** (it needs a real Linear workspace).
+
+### Reuse a server your agent already has
+
+`--config-ref` reads the entry out of the file that already describes it, so
+the command, its arguments and its environment are not written twice:
+
+<!-- test: mcp-config-ref syntax -->
+```sh
+monitaurus wait mcp --config-ref ~/.claude.json#linear --tool list_issues --args '{"query":"ENG-4821"}' --jq 'any(.issues[]?; .state.name == "Done")' --timeout 2h
+```
+
+**Syntax-checked by tests** (it reads your own config). Both file shapes are
+understood: the `mcpServers` map that `~/.claude.json`, a project's `.mcp.json`
+and `~/.cursor/mcp.json` all write, and the per-project
+`projects.<path>.mcpServers` map that `~/.claude.json` additionally keeps. A
+name in both scopes is taken from the global map; a name defined in several
+projects and nowhere global is an error that lists the projects rather than a
+guess. Any credential the file carries is registered with the redactor on the
+way through, so somebody else's API key cannot be echoed into the event stream
+by a diagnostic.
+
+One thing `--config-ref` will *not* do, and says so:
+
+```console
+$ monitaurus wait mcp --config-ref ~/.claude.json#linear-connector --tool list_issues --jq .ok
+monitaurus: mcpsrc: ~/.claude.json: server "linear-connector" is a claude.ai remote connector
+(https://mcp.claude.ai/connectors/linear). monitaurus cannot wait on it: those endpoints
+authenticate with the interactive OAuth 2.1 flow, which this version does not implement, and the
+credential your agent holds for it is not a static token monitaurus could be handed. Wait on the
+underlying service instead — the same tools are usually available from a local server
+(--server-cmd) or from a self-hosted endpoint with a token (--url --token env:NAME)
+$ echo $?
+2
+```
+
+### What the matcher sees
+
+One tool call is one observation. The body is the tool's `structuredContent`
+when it sent any; otherwise its text content, passed through byte for byte when
+that text is itself JSON — which is what most servers return. So a `--jq`
+expression written against the tool's documented output matches.
+
+A tool that *reports failure* — MCP's `isError` — is an observation, not an
+error, exactly as a non-zero exit is for the `exec` source. It arrives with
+`is_error` set, and the matcher decides whether it counts; waiting for a
+failure is a legitimate thing to wait for. Alongside it every match carries
+`server_name`, `protocol_version` and `duration_ms`.
+
+What *is* fatal, because waiting cannot fix it: a tool the server does not
+have — the error lists the names it does offer — arguments its schema rejects,
+and a credential refused twice (once, and the reference is re-resolved first,
+so a rotated token takes effect without a restart). A dropped session is none
+of those: the engine reconnects after a backoff, because a server that
+restarted is exactly what retrying is for.
+
+**Not in v1:** resource *subscriptions* (`notifications/resources/updated` as a
+push source rather than a poll) and the OAuth 2.1 flow remote connectors use.
+Both are additive, and neither changes the shape above.
+
+The config-file form carries everything but the matcher-side flags:
+
+<!-- test: mcp-config -->
 ```yaml
-# slack.yaml
+# mcp.yaml
 version: 1
 defaults:
+  mode: any
   timeout: 4h
   interval: 30s
 conditions:
   approved:
-    source: slack
-    channel: C01234ABCDE
-    token: env:SLACK_BOT_TOKEN
-    regex: '(?i)^\s*(approved|lgtm|ship it)\b'
+    source: mcp
+    tool: get_channel_history
+    server_cmd: npx -y slack-mcp-server
+    env:
+      SLACK_MCP_XOXP_TOKEN: env:SLACK_MCP_XOXP_TOKEN
+    args: '{"channel_id":"C0123ABCD","limit":20}'
+    jq: 'any(.messages[]?.text; test("(?i)ship it"))'
+  issue-done:
+    source: mcp
+    tool: list_issues
+    config_ref: ~/.claude.json#linear
+    args: '{"query":"ENG-4821"}'
+    jq: 'any(.issues[]?; .state.name == "Done")'
 ```
 
-<!-- test: slack-check -->
+<!-- test: mcp-check -->
 ```sh
-monitaurus check -c slack.yaml
+monitaurus check -c mcp.yaml
 ```
 
 ```console
-slack.yaml: ok, 1 condition(s)
+mcp.yaml: ok, 2 condition(s)
 ```
 
-**Executed by tests.** `check` resolves no credentials, so it is safe to run on
-a machine that has none.
+**Executed by tests.** `check` resolves no credentials and starts no server, so
+it is safe to run on a machine that has neither.
 
 ## Wait for an ntfy notification
 

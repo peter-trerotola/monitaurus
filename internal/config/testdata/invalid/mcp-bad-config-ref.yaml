@@ -1,0 +1,6 @@
+conditions:
+  issues:
+    source: mcp
+    tool: list_issues
+    config_ref: ~/.claude.json
+    jq: .ok

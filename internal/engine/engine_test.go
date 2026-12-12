@@ -923,11 +923,11 @@ func TestDedupesObservationsWithTheSameID(t *testing.T) {
 		Timeout: time.Minute,
 		Conditions: []engine.Condition{{
 			Name: "msgs",
-			Source: &testkit.ScriptedSource{Name: "slack", Emit: []source.Observation{
-				obs("slack", "msg-1", "a"),
-				obs("slack", "msg-1", "a"), // duplicate: must be dropped
-				obs("slack", "msg-1", "a"), // duplicate: must be dropped
-				obs("slack", "msg-2", "b"),
+			Source: &testkit.ScriptedSource{Name: "mcp", Emit: []source.Observation{
+				obs("mcp", "msg-1", "a"),
+				obs("mcp", "msg-1", "a"), // duplicate: must be dropped
+				obs("mcp", "msg-1", "a"), // duplicate: must be dropped
+				obs("mcp", "msg-2", "b"),
 			}},
 			Matchers: []match.Matcher{alwaysMatch()},
 		}},

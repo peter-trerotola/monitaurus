@@ -3,8 +3,8 @@
 //
 // The command tree is:
 //
-//	monitaurus wait  <file|exec|http|sse> [flags]   block until a condition holds
-//	monitaurus watch <file|exec|http|sse> [flags]   stream every match until stopped
+//	monitaurus wait  <source> [flags]               block until a condition holds
+//	monitaurus watch <source> [flags]               stream every match until stopped
 //	monitaurus wait|watch -c <file>                 the same, from a document
 //	monitaurus match [flags] < sample               try a matcher set on a sample
 //	monitaurus check -c <file>                      validate a document
@@ -12,7 +12,6 @@
 //	monitaurus hook <stop|pretooluse>               answer an agent hook on stdin
 //	monitaurus hook <register|ack|list>             manage the outstanding waits
 //	monitaurus serve                                serve MCP on stdio
-//	monitaurus auth slack                           guided Slack app setup
 //	monitaurus skill [install]                      print or install the agent guide
 //	monitaurus version
 //

@@ -17,7 +17,7 @@ import (
 	"github.com/peter-trerotola/monitaurus/internal/source/ghsrc"
 	"github.com/peter-trerotola/monitaurus/internal/source/grpcsrc"
 	"github.com/peter-trerotola/monitaurus/internal/source/httpsrc"
-	"github.com/peter-trerotola/monitaurus/internal/source/slacksrc"
+	"github.com/peter-trerotola/monitaurus/internal/source/mcpsrc"
 	"github.com/peter-trerotola/monitaurus/internal/source/ssesrc"
 	"github.com/peter-trerotola/monitaurus/internal/source/wssrc"
 )
@@ -65,12 +65,12 @@ type sourceOpts struct {
 	workflow  string
 	transport string
 
-	// slack
-	channel  string
-	thread   string
-	user     string
-	textGlob string
-	appToken string
+	// mcp
+	serverCmd string
+	configRef string
+	tool      string
+	toolArgs  string
+	env       []string
 }
 
 // sourceDef registers one compiled-in source: its subcommand surface and the
@@ -101,7 +101,7 @@ type sourceDef struct {
 // sourceDefs is the registry of compiled-in sources, in display order.
 var sourceDefs = []*sourceDef{
 	fileSourceDef, execSourceDef, httpSourceDef, sseSourceDef,
-	wsSourceDef, grpcSourceDef, slackSourceDef, githubSourceDef,
+	wsSourceDef, grpcSourceDef, mcpSourceDef, githubSourceDef,
 }
 
 func lookupSource(name string) (*sourceDef, bool) {
@@ -351,50 +351,98 @@ var githubSourceDef = &sourceDef{
 	},
 }
 
-var slackSourceDef = &sourceDef{
-	name:   "slack",
-	short:  "Watch a Slack channel or thread for new messages",
-	argDoc: "[<channel>]",
-	target: func(o *sourceOpts) string { return o.channel },
+var mcpSourceDef = &sourceDef{
+	name:   "mcp",
+	short:  "Call a tool on an MCP server on an interval and observe its result",
+	argDoc: "[<tool>]",
+	target: func(o *sourceOpts) string { return o.tool },
 	flags: func(f *pflag.FlagSet, o *sourceOpts) {
-		f.StringVar(&o.channel, "channel", "", "channel name or id to read, such as deploys or C0123ABCD")
-		f.StringVar(&o.thread, "thread", "", "restrict the watch to one thread, named by its parent ts")
-		f.StringVar(&o.user, "user", "", "keep only messages from this sender id or bot name")
-		f.StringVar(&o.textGlob, "text-glob", "", "keep only messages whose text or a URL in it matches this glob")
-		f.StringVar(&o.token, "token", "", "bot-token reference, such as env:SLACK_BOT_TOKEN")
-		f.StringVar(&o.appToken, "app-token", "", "app-level-token reference enabling socket mode, such as env:SLACK_APP_TOKEN")
+		f.StringVar(&o.tool, "tool", "", "tool to call on every tick, such as list_issues")
+		f.StringVar(&o.toolArgs, "args", "", `tool arguments as a JSON object, such as '{"team":"ENG"}'`)
+		f.StringVar(&o.serverCmd, "server-cmd", "", "command line that starts a local stdio MCP server")
+		f.StringVar(&o.url, "url", "", "streamable-http MCP endpoint to call instead of starting a server")
+		f.StringVar(&o.configRef, "config-ref", "", "server an agent already has configured, as <file>#<server>")
+		f.StringArrayVar(&o.env, "env", nil, "environment entry for a stdio server, as NAME=value (repeatable); a credential must be a reference")
+		f.StringArrayVar(&o.headers, "header", nil, "request header for --url, as \"Name: value\" (repeatable)")
+		f.StringVar(&o.token, "token", "", "credential reference for --url, such as env:MCP_TOKEN")
+	},
+	input: func(o *sourceOpts, in *config.FlagInput) {
+		in.ServerCmd = o.serverCmd
+		in.ConfigRef = o.configRef
+		in.Args = o.toolArgs
+		in.ServerURL = o.url
 	},
 	build: func(bc *buildCtx, c config.Condition) (source.Source, error) {
-		_, token, err := bc.resolveAuth(c)
+		headers, token, err := bc.resolveAuth(c)
 		if err != nil {
 			return nil, err
 		}
-		cfg := slacksrc.Config{
-			Channel:  c.Channel,
-			Thread:   bc.opts.thread,
-			User:     bc.opts.user,
-			TextGlob: bc.opts.textGlob,
-			BotToken: token.value,
-			Interval: interval(c),
+		env, err := bc.resolveEnv(c.Env)
+		if err != nil {
+			return nil, err
+		}
+		cfg := mcpsrc.Config{
+			Tool:       c.Tool,
+			Args:       c.Args,
+			Headers:    headers,
+			TokenValue: token.value,
+			Env:        env,
+			Interval:   interval(c),
 		}
 		if token.reresolve != nil {
 			cfg.Reresolve = token.reresolve
 		}
-		if ref := bc.opts.appToken; ref != "" {
-			// An app token is a credential like any other, so it is
-			// resolved through the store and redacted with the rest.
-			if config.IsCredentialRef(ref) {
-				r, rerr := bc.secrets.Resolve(ref)
-				if rerr != nil {
-					return nil, fmt.Errorf("app-token %s: %w", ref, rerr)
-				}
-				cfg.AppToken = r.Value
-			} else {
-				cfg.AppToken = ref
+
+		switch {
+		case c.ConfigRef != "":
+			spec, lerr := mcpsrc.LoadConfigRef(c.ConfigRef)
+			if lerr != nil {
+				return nil, lerr
 			}
+			cfg.ServerName = spec.Name
+			if spec.Stdio() {
+				cfg.ServerArgv = append([]string{spec.Command}, spec.Argv...)
+				// The file's own env is somebody else's config and
+				// may hold literal credentials, so it is merged
+				// through the secret store: that registers every
+				// value with the redactor, which is what keeps one
+				// out of the event stream. An --env of our own wins.
+				fromFile, rerr := bc.registerLiterals(spec.Env)
+				if rerr != nil {
+					return nil, rerr
+				}
+				cfg.Env = mergeEnv(fromFile, env)
+			} else {
+				cfg.URL = spec.URL
+				fromFile, rerr := bc.registerLiterals(spec.Headers)
+				if rerr != nil {
+					return nil, rerr
+				}
+				cfg.Headers = mergeEnv(fromFile, headers)
+			}
+		case c.ServerCmd != "":
+			cfg.ServerCmd = c.ServerCmd
+		default:
+			cfg.URL = c.URL
 		}
-		return slacksrc.New(cfg)
+		return mcpsrc.New(cfg)
 	},
+}
+
+// mergeEnv overlays override onto base, returning nil when both are empty so
+// that an unconfigured source carries no map at all.
+func mergeEnv(base, override map[string]string) map[string]string {
+	if len(base) == 0 && len(override) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(base)+len(override))
+	for k, v := range base {
+		out[k] = v
+	}
+	for k, v := range override {
+		out[k] = v
+	}
+	return out
 }
 
 // --- the sources command ---------------------------------------------------

@@ -95,6 +95,30 @@ printf '%s' "$TOKEN" | monitaurus wait http --url https://api.example.com/x \
   --token stdin: --status 200
 ```
 
+The `mcp` source's `--env` is a credential position too, and is held to the
+same rule: an MCP server is nearly always authenticated by an environment
+variable, so an environment variable whose name looks credential-bearing
+(containing `token`, `secret`, `password`, `apikey`, `key`, `auth`,
+`credential`, `signature` or `pat`) must hold a reference rather than a
+literal, and any value at all that *looks* like a generated secret is refused
+wherever it appears.
+
+```sh
+# The reference is resolved once, at startup, and handed to the server process
+# alone. It never reaches a shell history, a process listing or an event.
+monitaurus wait mcp --server-cmd 'npx -y linear-mcp-server' \
+  --env LINEAR_API_KEY=env:LINEAR_API_KEY \
+  --tool list_issues --jq 'any(.issues[]?; .state.name == "Done")'
+```
+
+A server reached with `--config-ref` is a special case worth knowing about:
+the file being read is another tool's, and such files routinely hold raw API
+keys. monitaurus does not rewrite anybody's config, but it does pass every
+value it reads from one through the secret store on the way to the child
+process — which registers it with the redactor, so a credential that was
+already sitting in `~/.claude.json` cannot be echoed into the event stream by
+a diagnostic.
+
 A bare `--token` is turned into `Authorization: Bearer <value>` for you, which
 is what a bare token means nine times in ten. If the endpoint wants something
 else, name the header yourself and put the reference in its value — a header

@@ -1,6 +1,6 @@
 ---
 name: monitaurus
-description: Wait for an external event — a CI run finishing, a PR review, a deploy going green, a log line, a Slack message, an HTTP endpoint changing — without polling in a loop. Use whenever you would otherwise sleep-and-check, poll an API repeatedly, or schedule a blind wakeup.
+description: Wait for an external event — a CI run finishing, a PR review, a deploy going green, a log line, a Slack or Linear update via its MCP server, an HTTP endpoint changing — without polling in a loop. Use whenever you would otherwise sleep-and-check, poll an API repeatedly, or schedule a blind wakeup.
 ---
 
 # Waiting for events with monitaurus
@@ -88,25 +88,54 @@ monitaurus wait exec --cmd 'gh pr checks 42 --json state' --jq '.[] | select(.st
 monitaurus wait github --repo acme/api --event checks --pr 42 --timeout 20m
 monitaurus wait sse --url https://ntfy.sh/mytopic/sse --regex deployed --timeout 1h
 monitaurus wait ws --url wss://events.example.com/feed --send '{"op":"subscribe"}' --jq '.type=="alert"'
-monitaurus wait slack --channel deploys --regex 'released' --timeout 1h
+monitaurus wait mcp --server-cmd 'npx -y slack-mcp-server' --env SLACK_MCP_XOXP_TOKEN=env:SLACK_MCP_XOXP_TOKEN --tool get_channel_history --args '{"channel_id":"C0123ABCD"}' --jq 'any(.messages[]?.text; test("(?i)ship it"))' --timeout 1h
 monitaurus watch file --path app.log --regex ERROR
 ```
 
 `watch` streams every match until stopped; `wait` exits on the first (or
 `--count N`).
 
+## Wait on any MCP server
+
+The `mcp` source is the widest one: it calls a tool on any MCP server every
+`--interval` and treats the result as an observation. If a service has an MCP
+server — Slack, Linear, Jira, Sentry, Grafana, GitHub, Postgres — you can wait
+on it without a new source. Name the server one of three ways:
+
+```
+--server-cmd 'npx -y linear-mcp-server'      # start it locally, speak stdio
+--url https://mcp.example.com/mcp            # a streamable-http endpoint
+--config-ref ~/.claude.json#linear           # reuse a server you already have
+```
+
+`--config-ref <file>#<server>` is usually the shortest path: it reads the entry
+out of `~/.claude.json`, a project's `.mcp.json` or `~/.cursor/mcp.json`, so
+the command and its environment are not described twice. One exception, stated
+plainly rather than failed later: a **claude.ai remote connector** cannot be
+waited on, because it authenticates with an interactive OAuth flow. Use a local
+server or a token-authenticated endpoint for that service instead.
+
+The payload is the tool's `structuredContent`, or its text when that is JSON —
+so write `--jq` against the tool's documented output. A tool that reports
+failure is a match, not an error; the matcher decides. A missing tool, bad
+`--args` or a twice-refused credential ends the run (exit 3) and the message
+says which.
+
+Prove the filter first, as always: run the tool once by hand, save the result,
+and `monitaurus match --jq '…' < result.json`.
+
+> The `slack` source was removed in v2. `monitaurus wait slack` now exits 2 and
+> points here.
+
 ## Rules
 
 - **Never put a literal token in a command** — your own transcript leaks it.
   Use credential references: `--token env:GITHUB_TOKEN`,
-  `--token 'cmd:gh auth token'`, `--token file:~/.secrets/slack`.
+  `--token 'cmd:gh auth token'`, `--token file:~/.secrets/api-token`. The same
+  rule covers `--env NAME=env:NAME` for an MCP server: a literal is refused.
 - Multiple conditions: write a YAML/JSON config and run
   `monitaurus wait -c checks.yaml --any` (first to fire wins) or `--all`.
   Validate with `monitaurus check -c checks.yaml` first.
 - `monitaurus sources` lists every source and its flags as JSON.
-- No Slack app yet? `monitaurus auth slack` prints the app manifest to paste,
-  takes the two tokens on the terminal (never as arguments), stores them in the
-  OS keychain and proves them against `auth.test`. Then refer to them as
-  `--token keychain:monitaurus/slack-bot`.
 - Deep recipes live in the repo's `docs/cookbook.md`; an MCP surface
   (`monitaurus serve`) exists for harnesses that prefer tools over Bash.

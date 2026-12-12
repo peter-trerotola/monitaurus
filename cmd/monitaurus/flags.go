@@ -126,6 +126,26 @@ func parseKVs(flag string, args []string) (map[string]string, error) {
 	return out, nil
 }
 
+// parseEnvs splits the repeatable --env flag into the map a condition carries.
+// It splits on '=' rather than ':' because an environment value is routinely a
+// credential reference — `--env LINEAR_API_KEY=env:LINEAR_API_KEY` — and a
+// colon split would cut that in half.
+func parseEnvs(args []string) (map[string]string, error) {
+	if len(args) == 0 {
+		return nil, nil
+	}
+	out := make(map[string]string, len(args))
+	for _, a := range args {
+		name, value, ok := strings.Cut(a, "=")
+		name = strings.TrimSpace(name)
+		if !ok || name == "" {
+			return nil, fmt.Errorf("--env %q: want \"NAME=value\"", a)
+		}
+		out[name] = value
+	}
+	return out, nil
+}
+
 // parseExtracts turns the repeatable --extract flag into the name=expr map a
 // condition carries. It reuses the matcher package's parser so that the flag
 // and the config file agree on what a name may be.
@@ -166,6 +186,10 @@ func flagInput(rf *runFlags, d *sourceDef, so *sourceOpts, args []string) (confi
 	if err != nil {
 		return config.FlagInput{}, err
 	}
+	env, err := parseEnvs(so.env)
+	if err != nil {
+		return config.FlagInput{}, err
+	}
 	mode, err := rf.mode()
 	if err != nil {
 		return config.FlagInput{}, err
@@ -179,6 +203,7 @@ func flagInput(rf *runFlags, d *sourceDef, so *sourceOpts, args []string) (confi
 		Headers:    headers,
 		Send:       so.send,
 		Token:      so.token,
+		Env:        env,
 		Regex:      rf.regex,
 		JQ:         rf.jq,
 		CSS:        rf.css,

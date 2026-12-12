@@ -235,7 +235,7 @@ func TestCmdScalarAndList(t *testing.T) {
 func TestIsCredentialRef(t *testing.T) {
 	for _, ref := range []string{
 		"env:GITHUB_TOKEN", "file:/run/secrets/tok", "cmd:pass show gh",
-		"keychain:slack", "keyring:slack", "stdin:", "stdin:token", "literal:abc",
+		"keychain:api", "keyring:api", "stdin:", "stdin:token", "literal:abc",
 	} {
 		if !config.IsCredentialRef(ref) {
 			t.Errorf("IsCredentialRef(%q) = false, want true", ref)
@@ -381,12 +381,15 @@ func TestFlagConfigRoutesTarget(t *testing.T) {
 		{"file", "/tmp/ready", func(c config.Condition) string { return c.Path }},
 		{"exec", "make build", func(c config.Condition) string { return strings.Join(c.Cmd, " ") }},
 		{"grpc", "svc:443", func(c config.Condition) string { return c.Addr }},
-		{"slack", "#releases", func(c config.Condition) string { return c.Channel }},
+		{"mcp", "list_issues", func(c config.Condition) string { return c.Tool }},
 		{"github", "owner/repo", func(c config.Condition) string { return c.Repo }},
 	} {
 		in := config.FlagInput{Name: "it", Source: tc.source, Target: tc.target, Regex: "ok"}
-		if tc.source == "grpc" {
+		switch tc.source {
+		case "grpc":
 			in.Method = "pkg.Svc/Method"
+		case "mcp":
+			in.ServerCmd = "npx -y some-mcp-server"
 		}
 		f, err := config.FlagConfig(in)
 		if err != nil {
