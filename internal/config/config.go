@@ -88,10 +88,21 @@ type Condition struct {
 	// Method is the HTTP method for the http source, or the fully
 	// qualified method for the grpc source.
 	Method string `yaml:"method" json:"method"`
-	// Channel is the Slack channel the slack source reads.
-	Channel string `yaml:"channel" json:"channel"`
 	// Repo is the "owner/name" the github source watches.
 	Repo string `yaml:"repo" json:"repo"`
+	// ServerCmd is the command line the mcp source runs to start a local
+	// stdio MCP server.
+	ServerCmd string `yaml:"server_cmd" json:"server_cmd"`
+	// ConfigRef points the mcp source at a server an agent already has
+	// configured, as "<file>#<server>".
+	ConfigRef string `yaml:"config_ref" json:"config_ref"`
+	// Tool is the MCP tool the mcp source calls on every tick.
+	Tool string `yaml:"tool" json:"tool"`
+	// Args is the mcp tool's arguments, as a JSON object.
+	Args string `yaml:"args" json:"args"`
+	// Env is the environment an mcp stdio server is started with. Values
+	// carrying a credential must be references, not literals.
+	Env map[string]string `yaml:"env" json:"env"`
 	// Headers are request headers for the http, sse, ws and grpc sources.
 	// Credential-carrying values must be references, not literals.
 	Headers map[string]string `yaml:"headers" json:"headers"`
@@ -155,7 +166,7 @@ type Condition struct {
 
 // Sources lists the source kinds a condition may name, in a stable order so
 // that error messages read the same every time.
-var Sources = []string{"http", "file", "exec", "sse", "ws", "grpc", "slack", "github"}
+var Sources = []string{"http", "file", "exec", "sse", "ws", "grpc", "mcp", "github"}
 
 // Matchers lists the body matcher fields, in a stable order. At most one may
 // be set on a condition; [Condition.Status] is not in this list because it
@@ -185,7 +196,7 @@ var specs = map[string]spec{
 	"sse":    {require: []string{"url"}, accept: []string{"headers", "token"}, matchers: []string{"regex", "jq", "jsonpath"}, discrete: true},
 	"ws":     {require: []string{"url"}, accept: []string{"headers", "send", "token", "ping_interval"}, matchers: []string{"regex", "jq", "jsonpath"}, discrete: true},
 	"grpc":   {require: []string{"addr", "method"}, accept: []string{"send", "request", "proto", "reflection", "mode", "token"}, matchers: []string{"regex", "jq", "jsonpath"}},
-	"slack":  {require: []string{"channel"}, accept: []string{"token"}, matchers: []string{"regex", "jq", "jsonpath"}},
+	"mcp":    {require: []string{"tool"}, accept: []string{"server_cmd", "url", "config_ref", "args", "env", "headers", "token"}, matchers: []string{"regex", "jq", "jsonpath"}},
 	"github": {require: []string{"repo"}, accept: []string{"event", "pr", "workflow", "transport", "token"}, matchers: []string{"regex", "jq", "jsonpath"}, discrete: true},
 }
 
@@ -750,7 +761,6 @@ func (c Condition) set() map[string]bool {
 		"cmd":     len(c.Cmd) > 0,
 		"addr":    c.Addr != "",
 		"method":  c.Method != "",
-		"channel": c.Channel != "",
 		"repo":    c.Repo != "",
 		"headers": len(c.Headers) > 0,
 		"send":    c.Send != "",
@@ -764,6 +774,11 @@ func (c Condition) set() map[string]bool {
 		"workflow":      c.Workflow != "",
 		"transport":     c.Transport != "",
 		"ping_interval": c.PingInterval != 0,
+		"server_cmd":    c.ServerCmd != "",
+		"config_ref":    c.ConfigRef != "",
+		"tool":          c.Tool != "",
+		"args":          c.Args != "",
+		"env":           len(c.Env) > 0,
 
 		"token":    c.Token != "",
 		"regex":    c.Regex != "",
@@ -908,6 +923,10 @@ func (c Condition) validate(path, name string, errs *ErrorList) {
 		errs.addf(join(path, "pr"), "must be a positive pull request number, got %d", c.PR)
 	}
 
+	if c.Source == "mcp" {
+		c.validateMCP(path, set, errs)
+	}
+
 	if c.Interval < 0 {
 		errs.addf(join(path, "interval"), "must not be negative, got %s", c.Interval)
 	}
@@ -938,6 +957,71 @@ func (c Condition) validate(path, name string, errs *ErrorList) {
 			errs.addf(fmt.Sprintf("%s.cmd[%d]", path, i), "%s", secretAdvice)
 		}
 	}
+	// An --env value is a credential position as surely as a token is: an
+	// MCP server is nearly always authenticated by one, and the whole
+	// point of the reference schemes is that the value never lives in a
+	// file or a process listing.
+	for _, name := range sortedNames(c.Env) {
+		ep := join(join(path, "env"), name)
+		v := c.Env[name]
+		if credentialEnvName(name) {
+			checkCredential(ep, v, errs)
+			continue
+		}
+		if looksLikeSecret(v) {
+			errs.addf(ep, "%s", secretAdvice)
+		}
+	}
+}
+
+// validateMCP checks the rules only the mcp source has: exactly one way to
+// reach a server, and arguments that are a JSON object.
+func (c Condition) validateMCP(path string, set map[string]bool, errs *ErrorList) {
+	var named []string
+	for _, k := range []string{"server_cmd", "url", "config_ref"} {
+		if set[k] {
+			named = append(named, k)
+		}
+	}
+	switch len(named) {
+	case 0:
+		errs.addf(path, "source \"mcp\" needs a server: one of server_cmd, url or config_ref")
+	case 1:
+	default:
+		errs.addf(path, "a condition may name only one of server_cmd, url and config_ref, got %s",
+			strings.Join(named, " and "))
+	}
+
+	if set["config_ref"] && !strings.Contains(c.ConfigRef, "#") {
+		errs.addf(join(path, "config_ref"), "want \"<file>#<server>\", such as \"~/.claude.json#linear\", got %q", c.ConfigRef)
+	}
+	if set["args"] {
+		var obj map[string]any
+		if err := json.Unmarshal([]byte(c.Args), &obj); err != nil {
+			errs.addf(join(path, "args"), "want a JSON object of tool arguments, such as '{\"team\":\"ENG\"}': %v", err)
+		}
+	}
+	if set["env"] && set["url"] {
+		errs.addf(join(path, "env"), "env configures a local server's process, which a url has none of")
+	}
+	for _, name := range sortedNames(c.Env) {
+		if name == "" {
+			errs.addf(join(path, "env"), "environment variable names must not be empty")
+		}
+	}
+}
+
+// credentialEnvName reports whether an environment variable name carries a
+// credential, and so must not hold a literal. It is the same judgement
+// [credentialHeader] makes, over the names MCP servers actually use.
+func credentialEnvName(name string) bool {
+	n := strings.ToLower(name)
+	for _, hint := range []string{"token", "secret", "password", "passwd", "apikey", "api_key", "api-key", "_key", "key_", "auth", "credential", "signature", "pat"} {
+		if strings.Contains(n, hint) {
+			return true
+		}
+	}
+	return false
 }
 
 // sourceFields lists every field a source kind accepts, for an error message
@@ -1224,6 +1308,18 @@ type FlagInput struct {
 	PR        int
 	Workflow  string
 	Transport string
+	// ServerCmd, ConfigRef, Tool, Args and Env are the mcp source's own
+	// flags.
+	ServerCmd string
+	ConfigRef string
+	Tool      string
+	Args      string
+	Env       map[string]string
+	// ServerURL is the mcp source's endpoint. It is spelled apart from the
+	// target because the mcp source's target is its tool: for http, sse
+	// and ws the url *is* the target, and routing both through one field
+	// would make `--tool` and `--url` fight over it.
+	ServerURL string
 	// PingInterval is the ws source's liveness cadence, as the user typed
 	// it. A negative value disables pinging, so unlike the other durations
 	// it is not required to be positive.
@@ -1312,6 +1408,11 @@ func FlagConfig(in FlagInput) (*File, error) {
 		Workflow:     in.Workflow,
 		Transport:    in.Transport,
 		PingInterval: pingInterval,
+		ServerCmd:    in.ServerCmd,
+		ConfigRef:    in.ConfigRef,
+		URL:          in.ServerURL,
+		Args:         in.Args,
+		Env:          in.Env,
 
 		Regex:    in.Regex,
 		JQ:       in.JQ,
@@ -1341,8 +1442,8 @@ func FlagConfig(in FlagInput) (*File, error) {
 			c.Cmd = Strings{target}
 		case "grpc":
 			c.Addr = target
-		case "slack":
-			c.Channel = target
+		case "mcp":
+			c.Tool = target
 		case "github":
 			c.Repo = target
 		}

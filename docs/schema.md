@@ -25,6 +25,24 @@ mandatory. Consumers must therefore:
 Writing `jq -r 'select(.event == "match") | .payload'` is safe forever. Writing
 a strict schema validator that rejects unknown keys is not.
 
+### What the promise does not cover
+
+The promise is about the **shape** of an event, not about the set of sources
+that can produce one. A release may remove a source, and that is a breaking
+change announced as one, with a major version behind it — the `source` field
+is still a string, still present on every `match`, and a consumer that reads it
+as a string keeps working. It is only a consumer that *enumerates* the legal
+values of `source` that can break, which is why `monitaurus sources` is the
+authority on that set rather than this document.
+
+**v2.0.0 removed the `slack` source.** Slack is waited on through the `mcp`
+source now, which reaches it — and every other service with an MCP server —
+through one uniform surface, with no custom Slack app to create. A `match`
+produced by that path carries `"source":"mcp"` and a `target` of
+`tool@server`. `monitaurus wait slack` still exists as a signpost: it exits 2
+and names the replacement. See
+[the cookbook](cookbook.md#wait-on-any-mcp-server) for the migration.
+
 ## Field reference
 
 | Field | Type | On which kinds | Meaning |
@@ -58,6 +76,19 @@ overwritten, and their meaning is part of the contract.
 | `retry_in_ms` | `error` | The same delay in whole milliseconds. |
 | `status` | `match` | Set by `--status`: the HTTP status (or process exit code) the matcher saw. |
 | `target` | `match` | Set by `--glob`: the observation target the glob matched. |
+
+### The `mcp` source's payload
+
+A `match` from the `mcp` source is one `tools/call` result. Its `payload` is
+the tool's `structuredContent` when the server sent any, and otherwise the
+tool's text content — passed through byte for byte when that text is itself
+JSON, which is what most servers return. A tool that reports failure (MCP's
+`isError`) produces an ordinary `match`, not an `error`: it is an observation,
+and the matcher decides what it means, exactly as a non-zero exit is for the
+`exec` source.
+
+`target` is `tool@server`, where the server is the name it reported at
+`initialize`.
 
 `--extract name=expr` adds your own keys alongside these. The expression is
 written in the host matcher's language: a jq expression with `--jq`, a capture

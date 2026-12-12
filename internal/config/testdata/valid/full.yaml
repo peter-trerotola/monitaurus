@@ -58,10 +58,19 @@ conditions:
     jq: .status == "SERVING"
 
   release-note:
-    source: slack
-    channel: "#releases"
-    token: keychain:slack
+    source: mcp
+    tool: get_channel_history
+    config_ref: ~/.claude.json#slack
+    args: '{"channel_id":"C0123ABCD","limit":20}'
     regex: "shipped v[0-9]+"
+
+  issue-closed:
+    source: mcp
+    tool: list_issues
+    server_cmd: npx -y linear-mcp-server
+    env:
+      LINEAR_API_KEY: env:LINEAR_API_KEY
+    jq: 'any(.issues[]?; .state == "Done")'
 
   tag-pushed:
     source: github

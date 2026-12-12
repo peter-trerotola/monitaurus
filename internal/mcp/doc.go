@@ -20,4 +20,21 @@
 // config -> secrets -> matchers -> sources path the CLI does, which is both
 // what keeps secret resolution and redaction identical to `monitaurus wait`
 // and what keeps the import graph pointing one way (see internal/arch).
+//
+// # A note on the two "mcp" packages
+//
+// monitaurus sits on both ends of this protocol, and the two packages are
+// named for what they do rather than for the protocol they share:
+//
+//   - internal/mcp, this package, is the *server* role: monitaurus exposed as
+//     an MCP server, so an agent can call `wait` as a tool.
+//   - internal/source/mcpsrc is the *client* role: somebody else's MCP server
+//     called as an event source, which is `monitaurus wait mcp`.
+//
+// The asymmetry in the names — `mcp` here, `mcpsrc` there — is the suffix
+// every source package carries (httpsrc, ghsrc, filesrc), not a statement
+// about which role is primary. The two share no code and, by the rule in
+// internal/arch, may not import each other: one speaks the protocol to serve
+// it and the other to consume it, and the JSON-RPC plumbing each needs is
+// different enough that a shared layer would fit neither.
 package mcp

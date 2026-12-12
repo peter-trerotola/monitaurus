@@ -11,7 +11,7 @@ title: Monitaurus
 description: >-
   The dinosaur that eats everything and spits out only what you want — it
   devours every event stream (http, files, commands, sse, websockets, grpc,
-  slack, github) and emits only the matching events, as NDJSON.
+  MCP tools, github) and emits only the matching events, as NDJSON.
 
 theme: minima
 markdown: kramdown

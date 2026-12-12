@@ -44,6 +44,15 @@ var binDir string
 // than by the flag it documents.
 const recipeTimeout = 20 * time.Second
 
+// mcpFakeName is the scripted MCP server built alongside the binary, which the
+// mcp recipes are run against.
+var mcpFakeName = func() string {
+	if runtime.GOOS == "windows" {
+		return "mcpfake.exe"
+	}
+	return "mcpfake"
+}()
+
 func TestMain(m *testing.M) {
 	dir, err := os.MkdirTemp("", "monitaurus-docs")
 	if err != nil {
@@ -58,6 +67,12 @@ func TestMain(m *testing.M) {
 	build.Stderr = os.Stderr
 	if err := build.Run(); err != nil {
 		fmt.Fprintln(os.Stderr, "build:", err)
+		os.Exit(1)
+	}
+	fake := exec.Command("go", "build", "-o", filepath.Join(dir, mcpFakeName), "../internal/testkit/mcpfake")
+	fake.Stderr = os.Stderr
+	if err := fake.Run(); err != nil {
+		fmt.Fprintln(os.Stderr, "build mcpfake:", err)
 		os.Exit(1)
 	}
 	binDir = dir
@@ -218,9 +233,14 @@ var fixtures = map[string]fixture{
 		files:      []string{"gh-config"},
 		wantStdout: "ok, 2 condition(s)",
 	},
-	"slack-check": {
-		files:      []string{"slack-config"},
-		wantStdout: "ok, 1 condition(s)",
+	"mcp-slack-approval": {
+		setup:      fakeMCP,
+		wantNDJSON: true,
+		wantMatch:  true,
+	},
+	"mcp-check": {
+		files:      []string{"mcp-config"},
+		wantStdout: "ok, 2 condition(s)",
 	},
 }
 
@@ -350,6 +370,34 @@ func fakeSSE(t *testing.T, _ string) map[string]string {
 	}))
 	t.Cleanup(srv.Close)
 	return map[string]string{"https://deploy.example.com/events": srv.URL + "/events"}
+}
+
+// fakeMCP stands up a real MCP server in a real process, scripted to return
+// the approval the recipe waits for, and substitutes it for the documented
+// `npx` invocation.
+//
+// The script is a file rather than an environment variable so that the
+// rewritten --server-cmd is self-contained: the recipe's own command line
+// carries everything the server needs, which is what lets the fence run
+// verbatim.
+func fakeMCP(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	script := filepath.Join(dir, "mcp-script.json")
+	body := `{
+  "server_name": "slack-mcp-server",
+  "tools": ["get_channel_history", "conversations_add_message"],
+  "results": [{"text": "{\"messages\":[{\"user\":\"U024BE7LH\",\"text\":\"ship it\",\"ts\":\"1797003764.000200\"}]}"}]
+}`
+	if err := os.WriteFile(script, []byte(body), 0o600); err != nil {
+		t.Fatalf("write mcp script: %v", err)
+	}
+	// The recipe refers to its credential by reference, and resolution
+	// happens before anything starts, so the variable has to exist. Its
+	// value is never used: the fake authenticates nobody.
+	t.Setenv("SLACK_MCP_XOXP_TOKEN", "not-a-real-token")
+	return map[string]string{
+		"npx -y slack-mcp-server": filepath.Join(binDir, mcpFakeName) + " -script " + script,
+	}
 }
 
 // --- the suite ------------------------------------------------------------
@@ -687,7 +735,6 @@ func knownFlags(t *testing.T) map[string]bool {
 		{"hook"}, {"hook", "stop"}, {"hook", "pretooluse"},
 		{"hook", "register"}, {"hook", "ack"}, {"hook", "list"},
 		{"wait"}, {"watch"}, {"match"},
-		{"auth"}, {"auth", "slack"},
 		{"skill"}, {"skill", "install"},
 	}
 	for _, src := range sourceNames(t) {

@@ -124,11 +124,26 @@ func TestSourceSubcommandFlagsAreFrozen(t *testing.T) {
 		"sse":    {"url", "header", "token"},
 		"ws":     {"url", "header", "token", "send", "ping-interval"},
 		"grpc":   {"addr", "method", "mode", "request", "proto", "reflection", "tls", "insecure-skip-verify", "token"},
-		"slack":  {"channel", "thread", "user", "text-glob", "token", "app-token"},
+		"mcp":    {"tool", "args", "server-cmd", "url", "config-ref", "env", "header", "token"},
 		"github": {"repo", "event", "pr", "workflow", "transport", "token"},
 	}
+	// Retired sources keep their subcommand name claimed so that an old
+	// invocation gets a migration note instead of "unknown command". They
+	// are declared here so that adding one is deliberate, and so that the
+	// count below still pins the set.
+	retired := map[string]bool{}
+	for _, r := range retiredSources {
+		retired[r.name] = true
+	}
+
 	for _, parent := range []*cobra.Command{newWaitCmd(), newWatchCmd()} {
 		for _, sub := range parent.Commands() {
+			if retired[sub.Name()] {
+				if _, live := want[sub.Name()]; live {
+					t.Errorf("%q is both a live source and a retired one", sub.Name())
+				}
+				continue
+			}
 			names, declared := want[sub.Name()]
 			if !declared {
 				t.Errorf("%s has an undeclared source subcommand %q", parent.Name(), sub.Name())
@@ -144,8 +159,9 @@ func TestSourceSubcommandFlagsAreFrozen(t *testing.T) {
 				t.Errorf("%s %s cannot see the shared --timeout flag", parent.Name(), sub.Name())
 			}
 		}
-		if len(parent.Commands()) != len(want) {
-			t.Errorf("%s has %d source subcommands, want %d", parent.Name(), len(parent.Commands()), len(want))
+		if got, wantN := len(parent.Commands()), len(want)+len(retired); got != wantN {
+			t.Errorf("%s has %d source subcommands, want %d (%d live plus %d retired)",
+				parent.Name(), got, wantN, len(want), len(retired))
 		}
 	}
 }

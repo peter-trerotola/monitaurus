@@ -7,7 +7,7 @@ title: Home
 
 **🦖 The dinosaur that eats everything and spits out only what you want.**
 monitaurus devours every event stream it can reach — http, files, commands,
-sse, websockets, grpc, slack, github — and emits only the events that match, as
+sse, websockets, grpc, MCP tools, github — and emits only the events that match, as
 NDJSON.
 
 It is a single static Go binary that blocks until something happens in the
@@ -94,7 +94,7 @@ hook that refuses hand-rolled polling loops — lives in
 | `sse` | event-stream URL |
 | `ws` | `ws`/`wss` URL |
 | `grpc` | `addr` plus `pkg.Service/Method` |
-| `slack` | channel name or id |
+| `mcp` | `tool@server`, called each `--interval` |
 | `github` | `owner/name` plus an event |
 
 `monitaurus sources` prints the same list as JSON, generated from the flag

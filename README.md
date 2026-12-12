@@ -2,7 +2,7 @@
 
 **🦖 The dinosaur that eats everything and spits out only what you want.**
 monitaurus devours every event stream it can reach — http, files, commands,
-sse, websockets, grpc, slack, github — and emits only the events that match, as
+sse, websockets, grpc, MCP tools, github — and emits only the events that match, as
 NDJSON.
 
 [![CI](https://github.com/peter-trerotola/monitaurus/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/peter-trerotola/monitaurus/actions/workflows/ci.yml)
@@ -90,7 +90,6 @@ monitaurus wait -c run.yaml --any   # the same, from a config file
 monitaurus match --jq '.ok'         # try a matcher set on a sample, right now
 monitaurus check -c run.yaml        # validate a config file, run nothing
 monitaurus sources                  # the compiled-in sources, as JSON
-monitaurus auth slack               # guided Slack app setup, tokens to keychain
 monitaurus skill                    # print the agent guide; `install` writes it
 monitaurus hook pretooluse          # answer an agent hook on stdin
 monitaurus serve                    # MCP over stdio
@@ -159,7 +158,7 @@ condition.
 | `sse` | event-stream URL | yes | yes | yes | — | — | — | yes |
 | `ws` | `ws`/`wss` URL | yes | yes | yes | — | — | — | yes |
 | `grpc` | `addr` plus `pkg.Service/Method` | yes | yes | yes | — | — | — | no |
-| `slack` | channel name or id | yes | yes | yes | — | — | — | no |
+| `mcp` | `tool@server`, called each `--interval` | yes | yes | yes | — | — | — | no |
 | `github` | `owner/name` plus an event | yes | yes | yes | — | — | — | yes |
 
 `monitaurus sources` prints this as JSON, generated from the flag definitions
@@ -167,15 +166,21 @@ themselves, and is the authority if this table and the binary ever disagree.
 Sources carry their own flags too — `--token`/`--header` for `http`, `sse` and
 `ws`, `--send`/`--ping-interval` for `ws`, `--method`/`--mode`/`--reflection`
 for `grpc`, `--event`/`--pr`/`--transport` for `github`,
-`--text-glob`/`--thread`/`--user` for `slack`, `--from-start`/`--mode` for
-`file`.
+`--server-cmd`/`--url`/`--config-ref`/`--tool`/`--args`/`--env` for `mcp`,
+`--from-start`/`--mode` for `file`.
 
-Five of the eight can be event-driven, delivering a message the moment one
-exists: `file` (filesystem notifications), `sse` and `ws` (open streams),
-`slack` with an app-level token (Socket Mode), and `grpc` in `--mode stream`.
-The others — `http`, `exec`, `github`, and `grpc` in `--mode poll` — poll on
-`--interval`, but they poll in one blocked process rather than in the agent's
-context window, which is the whole point.
+Four of the eight can be event-driven, delivering a message the moment one
+exists: `file` (filesystem notifications), `sse` and `ws` (open streams), and
+`grpc` in `--mode stream`. The others — `http`, `exec`, `mcp`, `github`, and
+`grpc` in `--mode poll` — poll on `--interval`, but they poll in one blocked
+process rather than in the agent's context window, which is the whole point.
+
+The `mcp` source is the widest of the eight: it calls one tool on any Model
+Context Protocol server — started locally with `--server-cmd`, reached over
+HTTP with `--url`, or taken from a config your agent already has with
+`--config-ref <file>#<server>` — so anything an agent can ask becomes
+something monitaurus can wait for. It replaced the hand-built `slack` source
+in v2; see [the cookbook](docs/cookbook.md#wait-on-any-mcp-server).
 
 ## Exit codes
 

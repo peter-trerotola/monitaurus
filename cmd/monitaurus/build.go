@@ -84,6 +84,68 @@ func (bc *buildCtx) resolveAuth(c config.Condition) (map[string]string, resolved
 	return headers, tok, nil
 }
 
+// resolveEnv resolves the environment a source starts a child process with.
+// A value that is a credential reference becomes the credential; anything else
+// is passed through as written. Validation has already refused a literal
+// credential, so what arrives here is either a reference or a plain value.
+func (bc *buildCtx) resolveEnv(env map[string]string) (map[string]string, error) {
+	if len(env) == 0 {
+		return nil, nil
+	}
+	out := make(map[string]string, len(env))
+	refs := map[string]string{}
+	for k, v := range env {
+		if config.IsCredentialRef(v) {
+			refs[k] = v
+			continue
+		}
+		out[k] = v
+	}
+	resolved, err := bc.secrets.ResolveAll(refs)
+	if err != nil {
+		return nil, err
+	}
+	for k, r := range resolved {
+		out[k] = r.Value
+	}
+	return out, nil
+}
+
+// registerLiterals takes values that came from another tool's configuration
+// file — an agent's MCP server entry, which may well hold a raw API key — and
+// passes them through the secret store as literals.
+//
+// Nothing about the value changes; what changes is that the store now knows
+// it, so [secret.Store.RegisterWithRedactor] will keep it out of every line
+// the encoder writes. Resolving them here rather than trusting them is the
+// difference between a config file's key staying private and it being echoed
+// into an agent's transcript by a diagnostic.
+func (bc *buildCtx) registerLiterals(values map[string]string) (map[string]string, error) {
+	if len(values) == 0 {
+		return nil, nil
+	}
+	out := make(map[string]string, len(values))
+	for k, v := range values {
+		if v == "" {
+			out[k] = v
+			continue
+		}
+		ref := v
+		if !config.IsCredentialRef(v) {
+			// Another tool's file may itself use a reference, which
+			// is resolved as one; a plain value is registered as a
+			// literal so the redactor learns it.
+			ref = "literal:" + v
+		}
+		r, err := bc.secrets.Resolve(ref)
+		if err != nil {
+			return nil, fmt.Errorf("mcp server entry %s: %w", k, err)
+		}
+		out[k] = r.Value
+	}
+	return out, nil
+}
+
 func mentionsToken(headers map[string]string) bool {
 	for _, v := range headers {
 		if strings.Contains(v, httpsrc.TokenPlaceholder) {

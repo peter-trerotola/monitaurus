@@ -49,6 +49,9 @@ func newWaitCmd() *cobra.Command {
 	for _, d := range sourceDefs {
 		cmd.AddCommand(newSourceCmd(d, rf, false))
 	}
+	for _, r := range retiredSources {
+		cmd.AddCommand(newRetiredSourceCmd(r))
+	}
 	return cmd
 }
 
@@ -70,6 +73,9 @@ func newWatchCmd() *cobra.Command {
 	registerRunFlags(cmd.PersistentFlags(), rf)
 	for _, d := range sourceDefs {
 		cmd.AddCommand(newSourceCmd(d, rf, true))
+	}
+	for _, r := range retiredSources {
+		cmd.AddCommand(newRetiredSourceCmd(r))
 	}
 	return cmd
 }

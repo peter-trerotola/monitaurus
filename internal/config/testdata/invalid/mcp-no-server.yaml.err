@@ -1,0 +1,1 @@
+conditions.issues: source "mcp" needs a server: one of server_cmd, url or config_ref

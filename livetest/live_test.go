@@ -309,48 +309,56 @@ func randomHex(t *testing.T, n int) string {
 	return hex.EncodeToString(b)
 }
 
-// --- Slack: only when a real workspace is wired up -------------------------
+// --- MCP: only when a real server is wired up -------------------------------
 
-// TestSlackAuthenticatesAgainstARealWorkspace proves the credential path and
-// the channel resolution against real Slack. It cannot assert a message
-// arrives — nobody is going to post one on cue — so it asserts the thing that
-// actually breaks: that the token is accepted and the channel resolves, which
-// is a clean timeout rather than exit 3.
+// TestMCPReachesARealServer proves the mcp source's whole handshake against a
+// real MCP server: the process starts, initialize negotiates, tools/list
+// confirms the tool exists, and tools/call returns something. It cannot assert
+// a particular result — nobody is going to change a real issue tracker on cue
+// — so it asserts the thing that actually breaks, which is everything before
+// the matcher: a clean timeout rather than exit 3.
 //
-// It needs a workspace, so it runs only where one is configured. Set
-// SLACK_BOT_TOKEN, and SLACK_CHANNEL to name the channel the bot was invited
-// to.
-func TestSlackAuthenticatesAgainstARealWorkspace(t *testing.T) {
-	if os.Getenv("SLACK_BOT_TOKEN") == "" {
-		t.Skip("SLACK_BOT_TOKEN is not set; skipping the live Slack check")
+// It needs a server, so it runs only where one is configured. Set
+// MONITAURUS_LIVE_MCP_CMD to the command that starts it and
+// MONITAURUS_LIVE_MCP_TOOL to a tool it offers, for example:
+//
+//	MONITAURUS_LIVE_MCP_CMD='npx -y @modelcontextprotocol/server-everything'
+//	MONITAURUS_LIVE_MCP_TOOL=echo
+//
+// MONITAURUS_LIVE_MCP_ARGS optionally carries that tool's arguments as JSON.
+func TestMCPReachesARealServer(t *testing.T) {
+	serverCmd := os.Getenv("MONITAURUS_LIVE_MCP_CMD")
+	if serverCmd == "" {
+		t.Skip("MONITAURUS_LIVE_MCP_CMD is not set; skipping the live MCP check")
 	}
-	channel := os.Getenv("SLACK_CHANNEL")
-	if channel == "" {
-		t.Skip("SLACK_CHANNEL is not set; skipping the live Slack check")
+	tool := os.Getenv("MONITAURUS_LIVE_MCP_TOOL")
+	if tool == "" {
+		t.Skip("MONITAURUS_LIVE_MCP_TOOL is not set; skipping the live MCP check")
 	}
-	reachable(t, "https://slack.com/api/")
 
 	args := []string{
-		"wait", "slack",
-		"--channel", channel,
-		"--token", "env:SLACK_BOT_TOKEN",
-		"--regex", "monitaurus-live-probe-never-posted",
+		"wait", "mcp",
+		"--server-cmd", serverCmd,
+		"--tool", tool,
+		"--regex", "monitaurus-live-probe-never-returned",
+		"--interval", "2s",
 		"--timeout", "20s",
 	}
-	if os.Getenv("SLACK_APP_TOKEN") != "" {
-		args = append(args, "--app-token", "env:SLACK_APP_TOKEN")
+	if toolArgs := os.Getenv("MONITAURUS_LIVE_MCP_ARGS"); toolArgs != "" {
+		args = append(args, "--args", toolArgs)
 	}
 
 	res := run(t, 90*time.Second, args...)
 
-	// Exit 3 is the interesting failure: Slack refused the credential or
-	// the channel, which is exactly what this test is here to notice.
+	// Exit 3 is the interesting failure: the server would not start, the
+	// tool does not exist, or the arguments were refused — exactly what
+	// this test is here to notice.
 	if res.code == exitFatal {
-		t.Fatalf("Slack refused the credentials or the channel\nstdout:\n%s\nstderr:\n%s",
+		t.Fatalf("the MCP server, tool or arguments were refused\nstdout:\n%s\nstderr:\n%s",
 			res.stdout, res.stderr)
 	}
 	if res.code != exitTimeout {
-		t.Fatalf("exit code = %d, want %d (no message matching the probe pattern)\nstdout:\n%s\nstderr:\n%s",
+		t.Fatalf("exit code = %d, want %d (no result matching the probe pattern)\nstdout:\n%s\nstderr:\n%s",
 			res.code, exitTimeout, res.stdout, res.stderr)
 	}
 	if _, ok := find(events(t, res.stdout), "open"); !ok {

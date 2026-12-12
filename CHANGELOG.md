@@ -15,6 +15,84 @@ one.
 
 ## [Unreleased]
 
+## [2.0.0]
+
+The `mcp` source: wait on any Model Context Protocol server's tools. It
+replaces the hand-built `slack` source, which is removed.
+
+### Added
+
+- **The `mcp` source.** Calls one tool on an MCP server every `--interval` and
+  treats the result as an observation, so anything an agent can *ask* is now
+  something monitaurus can *wait for* — with no new source to write per
+  service. Three ways to name the server:
+  - `--server-cmd '<command>'` starts a local server and speaks the stdio
+    transport to it (`npx`, `uvx`, a binary).
+  - `--url https://…/mcp` calls a streamable-HTTP endpoint, authenticated with
+    a static credential via `--token` or `--header`.
+  - `--config-ref <file>#<server>` reuses a server your agent already has
+    configured, reading both supported file shapes: the `mcpServers` map that
+    `~/.claude.json`, a project's `.mcp.json` and `~/.cursor/mcp.json` all
+    write, and the per-project `projects.<path>.mcpServers` map that
+    `~/.claude.json` additionally keeps. Credentials the file carries are
+    registered with the redactor on the way through.
+
+  `--tool` names the tool, `--args` its arguments as a JSON object, and
+  `--env NAME=value` the environment a stdio server starts with — a credential
+  there must be a reference, exactly as for `--token`.
+
+  The `match` payload is the tool's `structuredContent`, or its text content
+  passed through byte for byte when that text is itself JSON. `target` is
+  `tool@server`. A tool that reports failure (`isError`) is an observation, not
+  an error — the matcher decides, as it does for a non-zero exit from `exec`.
+  Fatal, because waiting cannot help: a tool the server does not have (the
+  error lists the ones it does), arguments its schema rejects, a credential
+  refused twice (the reference is re-resolved once first, so a rotated token
+  takes effect without a restart), and a stdio server that exits during its own
+  handshake. A session that drops later is retryable: the engine reconnects.
+
+  **Not in this release**, and additive when they arrive: resource
+  subscriptions (`notifications/resources/updated` as a push source rather than
+  a poll) and the OAuth 2.1 flow that remote connectors use. A claude.ai remote
+  connector found via `--config-ref` is refused with that said out loud, rather
+  than attempted and failed with a transport error.
+
+### Removed
+
+- **The `slack` source** (`monitaurus wait slack`), along with
+  `monitaurus auth slack` and the Slack app-manifest wizard behind it. Slack is
+  waited on through the `mcp` source now: one uniform surface, no custom Slack
+  app to create, and the same path serves Linear, Jira, Sentry, Grafana and
+  everything else with an MCP server. The `slack-go/slack` dependency is gone
+  with it.
+
+  `monitaurus wait slack` does not vanish silently: it exits `2` and names the
+  replacement.
+
+### Migration
+
+| Was | Now |
+| --- | --- |
+| `--channel deploys` | `--args '{"channel_id":"C0123ABCD"}'` (the tool's own argument; most Slack MCP servers take an id) |
+| `--token env:SLACK_BOT_TOKEN` | `--env SLACK_MCP_XOXP_TOKEN=env:SLACK_MCP_XOXP_TOKEN` (whatever variable the server reads) |
+| `--app-token env:SLACK_APP_TOKEN` (Socket Mode) | no equivalent: the `mcp` source polls on `--interval`. Push delivery returns with subscriptions. |
+| `--thread <ts>`, `--user <id>`, `--text-glob <glob>` | matcher-side: fold the filter into `--jq`, which sees the whole tool result |
+| `--regex 'lgtm'` | unchanged, or `--jq 'any(.messages[]?.text; test("(?i)lgtm"))'` against the tool's output |
+| `monitaurus auth slack` | configure a Slack MCP server once in your agent's config, then `--config-ref ~/.claude.json#slack` |
+| config `source: slack` | `source: mcp` with `tool`, plus one of `server_cmd`, `url` or `config_ref` |
+
+The whole recipe is in
+[the cookbook](docs/cookbook.md#wait-on-any-mcp-server).
+
+### A note on the wire contract
+
+The envelope's additive-only promise is intact: no field was removed, renamed
+or retyped. What changed is the *set of values* the `source` field can take,
+which the promise never covered — `monitaurus sources` is the authority on
+that set. A consumer that reads `source` as a string is unaffected; only one
+that enumerates its legal values needs a look. See
+[docs/schema.md](docs/schema.md#what-the-promise-does-not-cover).
+
 ## [1.0.0]
 
 First public release: a single static Go binary that blocks until something

@@ -246,6 +246,48 @@ func TestEngineDependenciesAreDeclared(t *testing.T) {
 	}
 }
 
+// TestMCPSourceDependenciesAreDeclared pins the mcp source's dependency set.
+//
+// It is called out separately from the generic source rule because this is the
+// one source that shares a protocol with a package of monitaurus's own:
+// internal/mcp is the server role, mcpsrc is the client role, and nothing may
+// make them depend on each other. Keeping the set explicit means broadening it
+// is an edit to this list rather than an accident.
+func TestMCPSourceDependenciesAreDeclared(t *testing.T) {
+	g := load(t)
+	pkg := module + "/internal/source/mcpsrc"
+	if _, ok := g[pkg]; !ok {
+		t.Fatalf("package %s not found in the module", pkg)
+	}
+
+	allowed := map[string]bool{
+		module + "/internal/source": true,
+		module + "/internal/clock":  true,
+		module + "/internal/secret": true,
+	}
+	for dep := range g.closure(pkg) {
+		if !allowed[dep] {
+			t.Errorf("%s reaches %s, which is not in its declared dependency set", pkg, dep)
+		}
+	}
+}
+
+// TestTheTwoMCPPackagesDoNotDependOnEachOther keeps the client and server
+// roles independent in both directions, so neither can be made to import the
+// other by a convenience that looked harmless.
+func TestTheTwoMCPPackagesDoNotDependOnEachOther(t *testing.T) {
+	g := load(t)
+	server := module + "/internal/mcp"
+	client := module + "/internal/source/mcpsrc"
+
+	for _, pair := range [][2]string{{server, client}, {client, server}} {
+		if g.closure(pair[0])[pair[1]] {
+			t.Errorf("%s must not import %s\n  chain: %s",
+				pair[0], pair[1], strings.Join(g.path(pair[0], pair[1]), " -> "))
+		}
+	}
+}
+
 // TestNoPackageImportsItsOwnTree catches the import cycle that would otherwise
 // show up only as a confusing build failure in a later wave.
 func TestNoSelfImport(t *testing.T) {

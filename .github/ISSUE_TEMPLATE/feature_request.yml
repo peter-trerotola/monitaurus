@@ -31,7 +31,7 @@ body:
         - sse
         - ws
         - grpc
-        - slack
+        - mcp
         - github
         - a new source
         - the event envelope / exit codes

@@ -875,7 +875,7 @@ func TestSourcesListsCompiledInSources(t *testing.T) {
 		"sse":    {"url", "header", "token"},
 		"ws":     {"url", "header", "token", "send", "ping-interval"},
 		"grpc":   {"addr", "method", "mode", "request", "proto", "reflection", "tls", "insecure-skip-verify", "token"},
-		"slack":  {"channel", "thread", "user", "text-glob", "token", "app-token"},
+		"mcp":    {"tool", "args", "server-cmd", "url", "config-ref", "env", "header", "token"},
 		"github": {"repo", "event", "pr", "workflow", "transport", "token"},
 	}
 	got := map[string]map[string]bool{}
@@ -985,18 +985,29 @@ func TestSSEStreamIsMatched(t *testing.T) {
 	}
 }
 
-// --- slack -----------------------------------------------------------------
+// --- mcp -------------------------------------------------------------------
 
-// TestSlackSubcommandReachesTheSourceConstructor covers `monitaurus wait slack
-// --channel deploys --regex released` up to, but not including, the first API
-// call: the flags become a validated condition, the condition becomes a
-// matcher and a source, and the source is the slack one. Everything past
-// construction needs a workspace, so it belongs to the source's own tests.
-func TestSlackSubcommandReachesTheSourceConstructor(t *testing.T) {
+// writeMCPConfig writes an agent MCP configuration file and returns a
+// --config-ref pointing at one of its servers.
+func writeMCPConfig(t *testing.T, body, server string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), ".mcp.json")
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatalf("write .mcp.json: %v", err)
+	}
+	return path + "#" + server
+}
+
+// TestMCPSubcommandReachesTheSourceConstructor covers `monitaurus wait mcp
+// --server-cmd ... --tool ... --jq ...` up to, but not including, the first
+// connection: the flags become a validated condition, the condition becomes a
+// matcher and a source, and the source is the mcp one. Everything past
+// construction needs a server, so it belongs to the source's own tests.
+func TestMCPSubcommandReachesTheSourceConstructor(t *testing.T) {
 	t.Parallel()
-	def, ok := lookupSource("slack")
+	def, ok := lookupSource("mcp")
 	if !ok {
-		t.Fatal("the slack source is not in the registry")
+		t.Fatal("the mcp source is not in the registry")
 	}
 
 	cases := []struct {
@@ -1006,41 +1017,40 @@ func TestSlackSubcommandReachesTheSourceConstructor(t *testing.T) {
 		want string
 	}{
 		{
-			name: "channel flag",
-			opts: &sourceOpts{channel: "deploys"},
-			want: "slack:deploys",
+			name: "a local stdio server",
+			opts: &sourceOpts{tool: "list_issues", serverCmd: "npx -y linear-mcp-server"},
+			want: "mcp:list_issues@npx -y linear-mcp-server",
 		},
 		{
-			name: "channel as the positional argument",
-			opts: &sourceOpts{},
-			args: []string{"#deploys"},
-			want: "slack:#deploys",
+			name: "the tool as the positional argument",
+			opts: &sourceOpts{serverCmd: "mcp-grafana"},
+			args: []string{"query_prometheus"},
+			want: "mcp:query_prometheus@mcp-grafana",
 		},
 		{
-			name: "thread narrows the watch",
-			opts: &sourceOpts{channel: "C0123ABCD", thread: "1700.0001"},
-			want: "slack:C0123ABCD:1700.0001",
-		},
-		{
-			name: "socket mode with an app token",
-			opts: &sourceOpts{channel: "deploys", appToken: "literal:xapp-test"},
-			want: "slack:deploys",
-		},
-		{
-			name: "every filter at once",
+			name: "a remote endpoint with a token",
 			opts: &sourceOpts{
-				channel:  "deploys",
-				user:     "U123",
-				textGlob: "*github.com/acme/*/pull/*",
-				token:    "literal:xoxb-test",
+				tool:  "probe",
+				url:   "https://mcp.internal.example.com/mcp",
+				token: "literal:mcp-token-value",
 			},
-			want: "slack:deploys",
+			want: "mcp:probe@https://mcp.internal.example.com/mcp",
+		},
+		{
+			name: "tool arguments and an env credential",
+			opts: &sourceOpts{
+				tool:      "get_channel_history",
+				serverCmd: "slack-mcp-server",
+				toolArgs:  `{"channel_id":"C0123ABCD"}`,
+				env:       []string{"SLACK_MCP_XOXP_TOKEN=literal:xoxp-not-a-real-token"},
+			},
+			want: "mcp:get_channel_history@slack-mcp-server",
 		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			rf := &runFlags{regex: "released"}
+			rf := &runFlags{jq: ".ok"}
 			in, err := flagInput(rf, def, tc.opts, tc.args)
 			if err != nil {
 				t.Fatalf("flagInput: %v", err)
@@ -1053,7 +1063,7 @@ func TestSlackSubcommandReachesTheSourceConstructor(t *testing.T) {
 			if !ok {
 				t.Fatalf("conditions = %v, want one named default", f.Conditions)
 			}
-			if cond.Source != "slack" || cond.Regex != "released" {
+			if cond.Source != "mcp" || cond.JQ != ".ok" {
 				t.Errorf("condition = %+v", cond)
 			}
 
@@ -1066,6 +1076,136 @@ func TestSlackSubcommandReachesTheSourceConstructor(t *testing.T) {
 				t.Errorf("Identity() = %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// TestMCPConfigRefNamesTheServerItFound proves the --config-ref path end to
+// end through the command layer: a file an agent already has becomes a running
+// source without the server being described twice.
+func TestMCPConfigRefNamesTheServerItFound(t *testing.T) {
+	t.Parallel()
+	ref := writeMCPConfig(t, `{"mcpServers":{"linear":{"command":"npx","args":["-y","linear-mcp-server"],"env":{"LINEAR_API_KEY":"lin_api_literal_value_here"}}}}`, "linear")
+
+	def, _ := lookupSource("mcp")
+	opts := &sourceOpts{tool: "list_issues", configRef: ref}
+	in, err := flagInput(&runFlags{jq: ".ok"}, def, opts, nil)
+	if err != nil {
+		t.Fatalf("flagInput: %v", err)
+	}
+	f, err := config.FlagConfig(in)
+	if err != nil {
+		t.Fatalf("FlagConfig: %v", err)
+	}
+	bc := &buildCtx{secrets: secret.NewStore(nil), opts: opts}
+	src, err := def.build(bc, f.Conditions["default"])
+	if err != nil {
+		t.Fatalf("build: %v", err)
+	}
+	if got, want := src.Identity(), "mcp:list_issues@linear"; got != want {
+		t.Errorf("Identity() = %q, want %q", got, want)
+	}
+
+	// The key the file carried must be known to the redactor, or a
+	// diagnostic could echo somebody else's credential into the stream.
+	registered := map[string]bool{}
+	bc.secrets.RegisterWithRedactor(func(_, secretValue string) { registered[secretValue] = true })
+	if !registered["lin_api_literal_value_here"] {
+		t.Error("the config file's API key was not registered for redaction")
+	}
+}
+
+// TestMCPConfigRefRefusesARemoteConnector keeps the honest refusal in the
+// command layer's contract: a claude.ai connector cannot be waited on, and
+// saying so beats failing later with a transport error.
+func TestMCPConfigRefRefusesARemoteConnector(t *testing.T) {
+	t.Parallel()
+	ref := writeMCPConfig(t, `{"mcpServers":{"linear":{"type":"http","url":"https://mcp.claude.ai/connectors/linear"}}}`, "linear")
+
+	res := runCLI(t, "wait", "mcp", "--config-ref", ref, "--tool", "probe", "--jq", ".ok")
+	if res.code != 2 {
+		t.Errorf("exit code = %d, want 2\nstderr:\n%s", res.code, res.stderr)
+	}
+	for _, want := range []string{"remote connector", "OAuth"} {
+		if !strings.Contains(res.stderr, want) {
+			t.Errorf("stderr does not mention %q:\n%s", want, res.stderr)
+		}
+	}
+}
+
+// TestMCPNeedsExactlyOneServer pins the validation: naming no server, or
+// naming two, is a usage error rather than a surprise at connect time.
+func TestMCPNeedsExactlyOneServer(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{
+			name: "no server",
+			args: []string{"wait", "mcp", "--tool", "probe", "--jq", ".ok"},
+			want: "one of server_cmd, url or config_ref",
+		},
+		{
+			name: "two servers",
+			args: []string{"wait", "mcp", "--tool", "probe", "--server-cmd", "x", "--url", "https://e.example.com/mcp", "--jq", ".ok"},
+			want: "only one of server_cmd, url and config_ref",
+		},
+		{
+			name: "no tool",
+			args: []string{"wait", "mcp", "--server-cmd", "x", "--jq", ".ok"},
+			want: "needs tool",
+		},
+		{
+			name: "args are not an object",
+			args: []string{"wait", "mcp", "--tool", "probe", "--server-cmd", "x", "--args", "[1]", "--jq", ".ok"},
+			want: "want a JSON object",
+		},
+		{
+			name: "a literal credential in --env",
+			args: []string{"wait", "mcp", "--tool", "probe", "--server-cmd", "x", "--env", "SLACK_TOKEN=xoxb-1234567890-abcdefghijkl", "--jq", ".ok"},
+			want: "credential reference",
+		},
+		{
+			name: "a config ref with no server",
+			args: []string{"wait", "mcp", "--tool", "probe", "--config-ref", "/tmp/.mcp.json", "--jq", ".ok"},
+			want: "<file>#<server>",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			res := runCLI(t, tc.args...)
+			if res.code != 2 {
+				t.Errorf("exit code = %d, want 2\nstderr:\n%s", res.code, res.stderr)
+			}
+			if !strings.Contains(res.stderr, tc.want) {
+				t.Errorf("stderr does not mention %q:\n%s", tc.want, res.stderr)
+			}
+		})
+	}
+}
+
+// --- the retired slack source ----------------------------------------------
+
+// TestRetiredSlackSourcePointsAtTheReplacement is the migration contract: an
+// invocation written against v1 must not look like a typo. It exits 2 with a
+// message that names the mcp source and shows a command to run instead.
+func TestRetiredSlackSourcePointsAtTheReplacement(t *testing.T) {
+	t.Parallel()
+	for _, args := range [][]string{
+		{"wait", "slack", "--channel", "deploys", "--token", "env:SLACK_BOT_TOKEN", "--regex", "shipped"},
+		{"watch", "slack", "deploys"},
+	} {
+		res := runCLI(t, args...)
+		if res.code != 2 {
+			t.Errorf("%v: exit code = %d, want 2\nstderr:\n%s", args, res.code, res.stderr)
+		}
+		for _, want := range []string{"removed in v2", "mcp source", "monitaurus wait mcp"} {
+			if !strings.Contains(res.stderr, want) {
+				t.Errorf("%v: stderr does not mention %q:\n%s", args, want, res.stderr)
+			}
+		}
 	}
 }
 
