@@ -375,10 +375,10 @@ func TestDedupWindowSuppressesRepeats(t *testing.T) {
 		{
 			name: "by id",
 			emit: []source.Observation{
-				obs("slack", "msg-1", "a"),
-				obs("slack", "msg-1", "a"),
-				obs("slack", "msg-1", "a"),
-				obs("slack", "msg-2", "b"),
+				obs("mcp", "msg-1", "a"),
+				obs("mcp", "msg-1", "a"),
+				obs("mcp", "msg-1", "a"),
+				obs("mcp", "msg-2", "b"),
 			},
 		},
 		{
@@ -430,7 +430,7 @@ func TestDedupWindowSuppressesRepeats(t *testing.T) {
 func TestDedupWindowExpires(t *testing.T) {
 	clk := testkit.NewClock(time.Time{})
 	out := newLineWriter()
-	src := newGatedSource("slack")
+	src := newGatedSource("mcp")
 
 	done := make(chan engine.Result, 1)
 	go func() {
@@ -449,7 +449,7 @@ func TestDedupWindowExpires(t *testing.T) {
 		done <- res
 	}()
 
-	repeat := obs("slack", "msg-1", "a")
+	repeat := obs("mcp", "msg-1", "a")
 	src.send(t, repeat)
 	// The match line is written only after the dedupe key is recorded.
 	out.await(t, event.KindMatch)
@@ -481,11 +481,11 @@ func TestDedupWindowAndStateStoreAreIndependent(t *testing.T) {
 		DedupWindow: engine.DefaultDedupWindow,
 		Conditions: []engine.Condition{{
 			Name: "mixed",
-			Source: &testkit.ScriptedSource{Name: "slack", Emit: []source.Observation{
-				obs("slack", "msg-1", "a"),
-				obs("slack", "msg-1", "a"), // dropped by the state store
-				obs("slack", "", "a"),      // dropped by the window: same body
-				obs("slack", "", "b"),
+			Source: &testkit.ScriptedSource{Name: "mcp", Emit: []source.Observation{
+				obs("mcp", "msg-1", "a"),
+				obs("mcp", "msg-1", "a"), // dropped by the state store
+				obs("mcp", "", "a"),      // dropped by the window: same body
+				obs("mcp", "", "b"),
 			}},
 			Matchers: []match.Matcher{alwaysMatch()},
 		}},

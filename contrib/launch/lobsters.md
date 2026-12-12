@@ -80,8 +80,9 @@ Eight compiled-in sources: `file` (fsnotify over a path, directory or
 doublestar glob), `exec` (command on an interval), `http` (poll), `sse`
 (held-open stream), `ws` (held-open websocket with liveness pings), `grpc`
 (server stream followed, or a unary method polled, with the method described at
-run time from reflection or a descriptor file), `slack` (channel or thread over
-socket mode) and `github` (checks, reviews, comments, workflow runs or
+run time from reflection or a descriptor file), `mcp` (call a tool on any Model Context Protocol
+server — Slack, Linear, Jira, Sentry, your own — started locally, reached over
+HTTP, or taken from a config your agent already has) and `github` (checks, reviews, comments, workflow runs or
 releases, over `gh` or the REST API). Matchers are `regex`, `jq`
 (gojq), `jsonpath`, `css` (goquery) and `glob`, plus `status` for HTTP; each
 source accepts only the matchers its observations can answer, one body matcher
@@ -90,10 +91,10 @@ with `--any`/`--all`. `monitaurus sources` emits the whole surface as JSON
 generated from the flag definitions, so there's one source of truth for it.
 
 Honest about the obvious objection: half the sources still poll. `http`,
-`exec`, `github` and `grpc` in `--mode poll` don't abolish polling; they
+`exec`, `mcp`, `github` and `grpc` in `--mode poll` don't abolish polling; they
 relocate the loop from the caller's context window into one process with a
-bounded interval. `file`, `sse`, `ws`, `slack` over Socket Mode and `grpc` in
-`--mode stream` are genuinely event-driven.
+bounded interval. `file`, `sse`, `ws` and `grpc` in `--mode stream` are genuinely
+event-driven.
 
 Closest prior art is [wait4x](https://github.com/wait4x/wait4x) (~1.4k stars as
 of Dec 2026), which does readiness checks against a fixed catalogue of services

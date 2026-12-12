@@ -75,8 +75,11 @@ the authority if the README and the binary ever disagree):
 - `grpc` — follow a server stream or poll a unary method, with the method
   described at run time from server reflection or a `protoc` descriptor file
   and no generated code anywhere
-- `slack` — watch a channel or one thread for new messages over socket mode,
-  with `--user`, `--thread` and `--text-glob` filters
+- `mcp` — call a tool on any Model Context Protocol server every interval and
+  match its result, so Slack, Linear, Jira, Sentry, Grafana and anything else
+  with a server are waitable without a source per service. Start it locally
+  (`--server-cmd`), reach an endpoint (`--url`), or reuse a server your agent
+  already has configured (`--config-ref ~/.claude.json#linear`)
 - `github` — checks, reviews, comments, workflow runs or releases, over the
   `gh` CLI's existing credentials or the REST API, one API call per tick
 
@@ -145,7 +148,7 @@ envelope and exit-code reference plus the replay semantics, and
 - **Half the sources still poll.** `http`, `exec`, `github` and `grpc` in
   `--mode poll` do not make polling disappear; they move the loop out of the
   agent's context window and into one process. The token saving is real and the
-  network traffic is unchanged. `file`, `sse`, `ws`, `slack` over Socket Mode
+  network traffic is unchanged. `file`, `sse`, `ws`
   and `grpc` in `--mode stream` are genuinely event-driven.
 - **Eight sources.** If you need one that isn't there, `exec` plus `--jq`
   covers a lot of it.

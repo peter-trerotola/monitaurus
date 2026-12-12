@@ -31,9 +31,10 @@ jobs:
           # The GitHub check is read-only and public, but the default token
           # lifts the per-runner rate limit.
           GITHUB_TOKEN: ${{ github.token }}
-          # Absent secrets leave these empty, and the Slack test skips with a
-          # reason rather than failing.
-          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
-          SLACK_APP_TOKEN: ${{ secrets.SLACK_APP_TOKEN }}
-          SLACK_CHANNEL: ${{ secrets.SLACK_CHANNEL }}
+          # The MCP check runs a real server. server-everything needs no
+          # credential of its own, so it runs wherever npx does; leaving these
+          # empty makes the test skip with a reason rather than fail.
+          MONITAURUS_LIVE_MCP_CMD: ${{ vars.MONITAURUS_LIVE_MCP_CMD }}
+          MONITAURUS_LIVE_MCP_TOOL: ${{ vars.MONITAURUS_LIVE_MCP_TOOL }}
+          MONITAURUS_LIVE_MCP_ARGS: ${{ vars.MONITAURUS_LIVE_MCP_ARGS }}
         run: go test -tags live ./livetest/ -v

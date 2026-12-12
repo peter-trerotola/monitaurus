@@ -235,7 +235,7 @@ func TestCmdScalarAndList(t *testing.T) {
 func TestIsCredentialRef(t *testing.T) {
 	for _, ref := range []string{
 		"env:GITHUB_TOKEN", "file:/run/secrets/tok", "cmd:pass show gh",
-		"keychain:slack", "keyring:slack", "stdin:", "stdin:token", "literal:abc",
+		"keychain:api", "keyring:api", "stdin:", "stdin:token", "literal:abc",
 	} {
 		if !config.IsCredentialRef(ref) {
 			t.Errorf("IsCredentialRef(%q) = false, want true", ref)

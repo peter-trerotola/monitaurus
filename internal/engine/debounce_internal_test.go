@@ -74,8 +74,8 @@ func TestBatcherCollectsUntilWindowCloses(t *testing.T) {
 
 func TestDedupeWindow(t *testing.T) {
 	t0 := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
-	withID := source.Observation{Source: "slack", ID: "msg-1", Body: []byte("hello")}
-	sameIDOtherBody := source.Observation{Source: "slack", ID: "msg-1", Body: []byte("edited")}
+	withID := source.Observation{Source: "mcp", ID: "msg-1", Body: []byte("hello")}
+	sameIDOtherBody := source.Observation{Source: "mcp", ID: "msg-1", Body: []byte("edited")}
 	otherSource := source.Observation{Source: "gh", ID: "msg-1", Body: []byte("hello")}
 	noID := source.Observation{Source: "http", Body: []byte("same")}
 	noIDSame := source.Observation{Source: "http", Body: []byte("same")}

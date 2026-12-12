@@ -337,7 +337,7 @@ func TestResolveAllUsesCallerNames(t *testing.T) {
 	s := secret.NewStore(nil)
 	got, err := s.ResolveAll(map[string]string{
 		"github": "env:MONITAURUS_REF_A",
-		"slack":  "literal:xoxb-123",
+		"api":    "literal:xoxb-123",
 	})
 	if err != nil {
 		t.Fatalf("ResolveAll: %v", err)
@@ -348,8 +348,8 @@ func TestResolveAllUsesCallerNames(t *testing.T) {
 	if got["github"].Value != "aaa" || got["github"].Name != "github" {
 		t.Errorf("github = %+v", got["github"])
 	}
-	if got["slack"].Value != "xoxb-123" || got["slack"].Name != "slack" {
-		t.Errorf("slack = %+v", got["slack"])
+	if got["api"].Value != "xoxb-123" || got["api"].Name != "api" {
+		t.Errorf("api = %+v", got["api"])
 	}
 }
 

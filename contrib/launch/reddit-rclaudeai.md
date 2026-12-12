@@ -185,7 +185,7 @@ JSON): `file` (a path, directory or doublestar glob, via fsnotify),
 endpoint, match status and/or body), `sse` (hold a server-sent-events stream
 open), `ws` (a websocket, with liveness pings and the subscribe frame re-sent
 on reconnect), `grpc` (follow a server stream or poll a unary method, with the
-method described at run time from reflection or a descriptor file), `slack`
+method described at run time from reflection or a descriptor file), `mcp`
 (watch a channel or thread over socket mode), and `github` (checks, reviews,
 comments, workflow runs or releases, over `gh` or the REST API). Matchers are
 `--regex`, `--jq`, `--jsonpath`, `--css`, `--glob`, and `--status` for HTTP;
@@ -193,7 +193,7 @@ comments, workflow runs or releases, over `gh` or the REST API). Matchers are
 
 Honest caveat: half of those poll. `http`, `exec`, `github` and `grpc` in
 `--mode poll` don't make polling disappear — they move the loop out of your
-context window into one process. `file`, `sse`, `ws`, `slack` over socket mode
+context window into one process. `file`, `sse`, `ws`
 and `grpc` in `--mode stream` are genuinely event-driven. And credentials are
 passed as references, not values: `--token env:GITHUB_TOKEN` (or `file:`,
 `cmd:`, `keychain:`, `stdin:`), and resolved values get redacted out of events

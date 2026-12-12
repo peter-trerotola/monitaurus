@@ -173,7 +173,7 @@ ones; don't improve them into marketing.
 > And to be straight about it: for the `http`, `exec`, `github` and
 > `grpc --mode poll` sources monitaurus *is* polling. It doesn't abolish the
 > loop, it moves it out of the caller's context and gets the edges right.
-> `file`, `sse`, `ws`, `slack` over Socket Mode and `grpc --mode stream` are
+> `file`, `sse`, `ws` and `grpc --mode stream` are
 > genuinely event-driven.
 
 ### "Why Go?"
@@ -245,8 +245,8 @@ Concede the shape of the concern, then be precise about the threat model.
 ### "Why only eight sources? / Do you support <X>?"
 
 > Eight are compiled in and tested: `file`, `exec`, `http`, `sse`, `ws`,
-> `grpc`, `slack` and `github`. Five of those can be event-driven — `file`,
-> `sse`, `ws`, `slack` over Socket Mode and `grpc` in `--mode stream`; the rest
+> `grpc`, `mcp` and `github`. Four of those can be event-driven — `file`,
+> `sse`, `ws` and `grpc` in `--mode stream`; the rest
 > poll, and I'd rather say so than call relocating a loop an abolition of it.
 >
 > Beyond them, `exec` plus `--jq` covers a surprising amount — anything with

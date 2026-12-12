@@ -34,8 +34,8 @@ Conditions are expressed over the eight compiled-in sources — `http` (poll an
 endpoint), `file` (a path, directory or doublestar glob via filesystem
 notifications), `exec` (run a command on an interval), `sse` (hold a
 server-sent-events stream open), `ws` (hold a websocket open), `grpc` (follow a
-server stream or poll a unary method), `slack` (watch a channel or thread over
-socket mode) and `github` (checks, reviews, comments, workflow runs or
+server stream or poll a unary method), `mcp` (call a tool on any Model Context Protocol
+server) and `github` (checks, reviews, comments, workflow runs or
 releases) — with `regex`, `jq`, `jsonpath`, `css` and `glob` body matchers
 plus `status` for HTTP, each source accepting only the matchers its
 observations can answer.
@@ -53,7 +53,7 @@ pinned below is the shape this draft was written against.
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-09-29/server.schema.json",
   "name": "io.github.peter-trerotola/monitaurus",
-  "description": "Wait for external events instead of polling them: start a watch on an HTTP endpoint, file, command, SSE stream or Slack channel and collect its result as a tool call.",
+  "description": "Wait for external events instead of polling them: start a watch on an HTTP endpoint, file, command, SSE stream or any MCP server's tools and collect its result as a tool call.",
   "version": "1.0.0",
   "repository": {
     "url": "https://github.com/peter-trerotola/monitaurus",
@@ -133,7 +133,7 @@ Conditions are expressed over eight sources: an HTTP endpoint polled until its
 status or body matches, a file, directory or glob watched via filesystem
 notifications, a command run on an interval, a server-sent-events stream or a
 websocket held open, a gRPC server stream followed or a unary method polled, a
-Slack channel or thread watched over socket mode, or GitHub polled for checks,
+any MCP server's tool called on an interval, or GitHub polled for checks,
 reviews, comments, workflow runs or releases. Matchers are
 regular expressions, jq, JSONPath, CSS selectors, globs and HTTP status ranges,
 and named fields can be extracted onto the result.
@@ -164,7 +164,7 @@ monitaurus serve
 **Short description (one sentence):**
 
 ```
-Waits for an HTTP endpoint, file, command, SSE stream or Slack message to satisfy a condition, so an agent spends no tokens while blocked.
+Waits for an HTTP endpoint, file, command, SSE stream or any MCP server's tool to satisfy a condition, so an agent spends no tokens while blocked.
 ```
 
 **Long description:**
@@ -179,7 +179,7 @@ session has running.
 Conditions cover eight sources: HTTP endpoints polled until the status or body
 matches, files, directories or globs watched through filesystem notifications,
 commands run on an interval, server-sent-events streams and websockets held
-open, gRPC server streams followed or unary methods polled, Slack channels or
+open, gRPC server streams followed or unary methods polled, MCP tools called or
 threads over socket mode, and GitHub checks, reviews, comments, workflow runs
 or releases. Matching is by regular expression, jq,
 JSONPath, CSS selector, glob or HTTP status range, and extracted fields can be
@@ -195,7 +195,7 @@ everything it emits.
 - Wait for a CI run or PR check to finish instead of re-checking it every turn
 - Wait for a deploy's health endpoint to return the right JSON
 - Wait for a log file to show a line, or a build artifact to appear
-- Wait for a human to reply in a Slack channel or thread before proceeding
+- Wait for a human to reply in Slack before proceeding, via a Slack MCP server
 - Turn an ntfy topic into an agent trigger via its SSE endpoint
 
 **Config snippet for client docs (Claude Desktop / generic MCP client):**
