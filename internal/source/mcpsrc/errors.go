@@ -98,12 +98,9 @@ func classify(err error) kind {
 	if err == nil {
 		return kindOther
 	}
-	if errors.Is(err, mcpsdk.ErrSessionMissing) || errors.Is(err, mcpsdk.ErrConnectionClosed) {
-		return kindSession
-	}
-	// A command that cannot be started is checked before anything else: it
-	// is the one failure whose cause is certain, and its message ("not
-	// found") would otherwise be read as prose by the hint lists.
+	// A command that cannot be started is checked first: it is the one
+	// failure whose cause is certain, and its message ("not found") would
+	// otherwise be read as prose by the hint lists.
 	var execErr *exec.Error
 	var pathErr *fs.PathError
 	if errors.Is(err, exec.ErrNotFound) || errors.As(err, &execErr) || errors.As(err, &pathErr) {
@@ -132,6 +129,14 @@ func classify(err error) kind {
 		return kindMissingTool
 	case code == jsonrpc.CodeInvalidParams, code == jsonrpc.CodeInvalidRequest, code == jsonrpc.CodeParseError:
 		return kindRequest
+	case errors.Is(err, mcpsdk.ErrSessionMissing), errors.Is(err, mcpsdk.ErrConnectionClosed):
+		// Checked after the message, not before it: the transport
+		// reports a refused credential by closing the connection and
+		// wrapping it, so this sentinel arrives on top of genuine auth
+		// failures as well as genuine drops — `connection closed:
+		// calling "initialize": Unauthorized` is a 401, not a flaky
+		// link, and retrying it forever would be the wrong answer.
+		return kindSession
 	case containsAny(msg, sessionHints):
 		return kindSession
 	default:

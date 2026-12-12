@@ -39,6 +39,15 @@ func TestClassify(t *testing.T) {
 		{"invalid params code", &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: "no"}, kindRequest},
 		{"schema", errors.New("schema validation failed for argument limit"), kindRequest},
 
+		// The transport reports a refused credential by closing the
+		// connection, so the sentinel and the 401 arrive together. The
+		// 401 is what matters: this is auth, not a flaky link. Linux
+		// produced exactly this string where macOS did not, so it is
+		// pinned here rather than left to the platform.
+		{"401 wrapped in a closed connection",
+			fmt.Errorf("%w: calling \"initialize\": sending \"initialize\": Unauthorized", mcpsdk.ErrConnectionClosed),
+			kindAuth},
+
 		{"session missing", mcpsdk.ErrSessionMissing, kindSession},
 		{"connection closed", mcpsdk.ErrConnectionClosed, kindSession},
 		{"wrapped session", fmt.Errorf("call: %w", mcpsdk.ErrSessionMissing), kindSession},
